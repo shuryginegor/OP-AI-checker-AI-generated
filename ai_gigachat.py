@@ -823,7 +823,13 @@ async def process(artifacts: dict, additional_info: str = "", bot=None, tg_id: i
                 attachments=uploaded_file_ids if uploaded_file_ids else None,
             ),
         ]
-        chat_payload = Chat(model=MODEL_ROTATION_CHAIN[0], messages=messages, max_tokens=8192, temperature=0.0)
+        chat_payload = Chat(
+            model=MODEL_ROTATION_CHAIN[0],
+            messages=messages,
+            max_tokens=8192,
+            temperature=0.0005,
+            repetition_penalty=1.05,
+        )
         job_name = f"gigachat_{uuid.uuid4().hex[:12]}"
         if bot and tg_id and db_id:
             task_dispatched = True

@@ -134,10 +134,10 @@ class TestPythonPipeline(unittest.TestCase):
     def test_budget_planner_long_calibrated_prompt_fits_default_100k_window(self):
         built_prompt, _ = ktalk_gigachat_pipeline.build_system_prompt("Групповой разбор олимпиадных задач, 9 класс")
         self.assertIn("80–92%", built_prompt)
-        self.assertIn("ФАКТЫ И НЕДОЧЁТ", built_prompt)
-        self.assertIn("НУЛЕВАЯ ВЕЖЛИВОСТЬ", built_prompt)
+        self.assertIn("verdict", built_prompt)
+        self.assertIn("НЕ БОЛЕЕ 2–3", built_prompt)
 
-        # Проверка порядка полей «сначала факты и недочёт -> потом score»
+        # Проверка порядка полей «сначала факты и вердикт -> потом score»
         custom_prompt_path = os.path.join(self.tmp_dir, "prompt_active.txt")
         with open(custom_prompt_path, "w", encoding="utf-8") as f:
             f.write("Оцени занятие честно.")
@@ -145,18 +145,18 @@ class TestPythonPipeline(unittest.TestCase):
         os.remove(custom_prompt_path)
 
         q_pos = schema_prompt.find('"quote":')
-        g_pos = schema_prompt.find('"gap":')
+        v_pos = schema_prompt.find('"verdict":')
         d_pos = schema_prompt.find('"details":')
         s_pos = schema_prompt.find('"score":')
         self.assertNotEqual(q_pos, -1)
-        self.assertNotEqual(g_pos, -1)
+        self.assertNotEqual(v_pos, -1)
         self.assertLess(q_pos, s_pos)
-        self.assertLess(g_pos, s_pos)
+        self.assertLess(v_pos, s_pos)
         self.assertLess(d_pos, s_pos)
 
         common_instr = ai_common.get_json_output_prompt_instructions()
         self.assertLess(common_instr.find('"quote":'), common_instr.find('"score":'))
-        self.assertLess(common_instr.find('"gap":'), common_instr.find('"score":'))
+        self.assertLess(common_instr.find('"verdict":'), common_instr.find('"score":'))
         self.assertLess(common_instr.find('"details":'), common_instr.find('"score":'))
 
         dummy_audio = os.path.join(self.tmp_dir, "lesson_25mb.mp3")
@@ -354,7 +354,7 @@ class TestPythonPipeline(unittest.TestCase):
 
             async def achat(self, chat_payload):
                 self.calls.append(chat_payload.model)
-                self.temperatures.append(chat_payload.temperature)
+                self.temperatures.append((chat_payload.temperature, chat_payload.repetition_penalty))
                 if chat_payload.model == "GigaChat-2-Pro":
                     raise Exception("HTTP 429 Too Many Requests")
                 if chat_payload.model == "GigaChat-2-Max":
@@ -411,7 +411,10 @@ class TestPythonPipeline(unittest.TestCase):
 
         self.assertEqual(task["status"], "completed")
         self.assertEqual(task["aiModel"], "GigaChat-3-Ultra")
-        self.assertTrue(all(t == 0.0 for t in fake_client.temperatures), f"Ожидалась temperature=0.0, получено {fake_client.temperatures}")
+        self.assertTrue(
+            all(0 < temp <= 0.001 and rep == 1.05 for temp, rep in fake_client.temperatures),
+            f"Ожидались temperature in (0, 0.001] и repetition_penalty=1.05, получено {fake_client.temperatures}"
+        )
         self.assertEqual(len(task["modelAttempts"]), 3)
         self.assertEqual([a["model"] for a in task["modelAttempts"]], ["GigaChat-2-Pro", "GigaChat-2-Max", "GigaChat-3-Ultra"])
         self.assertEqual(task["applicableCount"], len(std_criteria) - 1)
@@ -590,10 +593,43 @@ class TestPythonPipeline(unittest.TestCase):
                 f.write(b)
 
         std_criteria, _ = ktalk_gigachat_pipeline.load_dynamic_criteria()
-        scores = [
-            {"id": idx, "criterion": f"К{idx}", "quote": "", "timecodes": "00:11:05, 00:18:10" if idx == 1 else [], "details": "Нарушение" if idx == 1 else "Ок", "score": 2 if idx == 1 else 0}
-            for idx in range(1, len(std_criteria) + 1)
-        ]
+        spam_timecodes = [f"00:{m:02d}:00" for m in range(15)]
+        scores = []
+        for idx in range(1, len(std_criteria) + 1):
+            if idx == 1:
+                scores.append({
+                    "id": idx,
+                    "criterion": f"К{idx}",
+                    "quote": "",
+                    "defect": "Ошибка в теории",
+                    "verdict": "нарушение",
+                    "timecodes": "00:11:05, 00:18:10, 00:25:00, 00:30:00",
+                    "details": "Нарушение",
+                    "score": 2,
+                })
+            elif idx == 2:
+                # ИИ написал verdict="недочет" и заспамил 15 таймкодов, но по инерции поставил score=0
+                scores.append({
+                    "id": idx,
+                    "criterion": f"К{idx}",
+                    "quote": "",
+                    "defect": "Мелкие слайды",
+                    "verdict": "недочет",
+                    "timecodes": spam_timecodes,
+                    "details": "На части кадров текст мелкий",
+                    "score": 0,
+                })
+            else:
+                scores.append({
+                    "id": idx,
+                    "criterion": f"К{idx}",
+                    "quote": "",
+                    "defect": "нет",
+                    "verdict": "идеально",
+                    "timecodes": ["00:05:00"],
+                    "details": "Ок",
+                    "score": 0,
+                })
 
         class CritClient:
             async def aclose(self):
@@ -642,7 +678,14 @@ class TestPythonPipeline(unittest.TestCase):
 
         self.assertEqual(task["status"], "completed")
         self.assertEqual(task["criticalViolations"], ["00:18:10 — Фактическая ошибка: неверное утверждение без исправления."])
-        self.assertEqual(task["criteria"][0]["timecodes"], ["00:11:05", "00:18:10"])
+        # Таймкоды ограничены максимум 3 штуками на один критерий
+        self.assertEqual(task["criteria"][0]["timecodes"], ["00:11:05", "00:18:10", "00:25:00"])
+        self.assertEqual(task["criteria"][1]["timecodes"], ["00:00:00", "00:01:00", "00:02:00"])
+        # При verdict="недочет" и score=0 пайплайн не даёт поставить 0 из вежливости
+        self.assertEqual(task["criteria"][1]["penaltyScore"], 1)
+        self.assertFalse(task["criteria"][1]["passed"])
+        # При score=0 (идеально) случайные таймкоды очищаются
+        self.assertEqual(task["criteria"][2]["timecodes"], [])
 
 
 if __name__ == "__main__":
