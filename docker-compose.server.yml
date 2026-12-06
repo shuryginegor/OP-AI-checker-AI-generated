@@ -55,6 +55,8 @@ services:
       # Ключ доступа и домен пространства КТалк API для скачивания и синхронизации записей
       - TALK_API_KEY=${TALK_API_KEY}
       - TALK_DOMAIN=${TALK_DOMAIN}
+      - YANDEX_DISK_TOKEN=${YANDEX_DISK_TOKEN:-}
+      - YANDEX_DISK_FOLDER=${YANDEX_DISK_FOLDER:-disk:/Олимпиадные практики/2026-2027}
       
       # Авторизация в Сбер GigaChat (выполняется строго из РФ!)
       - GIGACHAT_CREDENTIALS=${GIGACHAT_CREDENTIALS}

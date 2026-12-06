@@ -25,6 +25,7 @@ import time
 import asyncio
 import traceback
 from typing import Dict, Any, Optional, Tuple, List
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -33,6 +34,7 @@ import fetch_talk
 import file_processing
 import ai_gigachat
 import ai_common
+import yandex_disk_backend
 from gigachat.models import Chat, Messages, MessagesRole
 
 DATA_DIR = os.path.abspath(os.getenv("APP_DATA_DIR")) if os.getenv("APP_DATA_DIR") else os.path.join(os.getcwd(), "data")
@@ -344,17 +346,20 @@ async def execute_ktalk_gigachat_pipeline(
     print(f"[Pipeline] Старт проверки лекции: {task_id}", file=sys.stderr)
     print(f"URL: {lecture_url} | Преподаватель (вход): {teacher_name}", file=sys.stderr)
 
+    is_yd_source = yandex_disk_backend.is_yandex_disk_url(lecture_url)
+
     talk_metadata: Dict[str, Any] = {
-        "title": "Онлайн-занятие КТалк",
+        "title": "Лекция с Яндекс.Диска" if is_yd_source else "Онлайн-занятие КТалк",
         "url": lecture_url,
         "date": time.strftime("%Y-%m-%d %H:%M"),
         "author": teacher_name,
         "login": "",
-        "domain": "ktalk.ru"
+        "domain": (urlparse(lecture_url).hostname or "disk.yandex.ru") if is_yd_source else "ktalk.ru",
+        "source": "yandex_disk" if is_yd_source else "ktalk",
     }
 
     api_key = fetch_talk.get_api_key()
-    if not api_key:
+    if not is_yd_source and not api_key:
         err = "Ключ API Контур.Толка (TALK_API_KEY) не настроен на сервере. Проверка невозможна."
         print(f"[Pipeline] {err}", file=sys.stderr)
         return _build_failed_task(task_id, lecture_url, teacher_name, subject, group_name, curator_email, talk_metadata, err)
@@ -373,38 +378,72 @@ async def execute_ktalk_gigachat_pipeline(
     uploaded_file_ids: List[str] = []
 
     try:
-        try:
-            rec_id = fetch_talk.extract_record_id(lecture_url)
-            talk_metadata["recordingKey"] = rec_id
-        except Exception as rec_err:
-            return _build_failed_task(
-                task_id, lecture_url, teacher_name, subject, group_name, curator_email, talk_metadata,
-                f"Некорректная ссылка на запись КТалк: {rec_err}"
-            )
+        if is_yd_source:
+            emit_stage("downloading")
+            try:
+                yandex_disk_backend.validate_yandex_disk_public_url(lecture_url)
+            except Exception as yd_err:
+                return _build_failed_task(
+                    task_id, lecture_url, teacher_name, subject, group_name, curator_email, talk_metadata,
+                    f"Некорректная публичная ссылка Яндекс.Диска: {yd_err}"
+                )
 
-        # 1. Загружаем метаданные встречи и все артефакты (видео + транскрипт + саммари)
-        emit_stage("downloading")
-        meet_info = await fetch_talk.is_meet_available(lecture_url, api_key)
-        print(f"[KTalk] Метаданные встречи: {meet_info}", file=sys.stderr)
-        if meet_info:
-            talk_metadata["title"] = meet_info.get("title") or talk_metadata["title"]
-            talk_metadata["date"] = meet_info.get("date") or talk_metadata["date"]
-            talk_metadata["login"] = meet_info.get("login") or ""
+            artifacts = await yandex_disk_backend.download_public_yandex_disk_video(lecture_url, task_prefix=task_id)
+            if isinstance(artifacts.get("talk_metadata"), dict):
+                folder_meta = artifacts["talk_metadata"]
+                if folder_meta.get("title"):
+                    talk_metadata["title"] = str(folder_meta["title"])
+                if folder_meta.get("lessonDate"):
+                    talk_metadata["date"] = str(folder_meta["lessonDate"])
+                if folder_meta.get("organizerName"):
+                    talk_metadata["author"] = str(folder_meta["organizerName"])
+                if folder_meta.get("organizerLogin"):
+                    talk_metadata["login"] = str(folder_meta["organizerLogin"])
+                if folder_meta.get("recordingKey"):
+                    talk_metadata["recordingKey"] = str(folder_meta["recordingKey"])
+            if artifacts.get("title") and talk_metadata["title"] == "Лекция с Яндекс.Диска":
+                talk_metadata["title"] = artifacts["title"]
+            if artifacts.get("size"):
+                talk_metadata["fileSizeBytes"] = artifacts["size"]
+            video_path = artifacts.get("video")
+        else:
+            try:
+                rec_id = fetch_talk.extract_record_id(lecture_url)
+                talk_metadata["recordingKey"] = rec_id
+            except Exception as rec_err:
+                return _build_failed_task(
+                    task_id, lecture_url, teacher_name, subject, group_name, curator_email, talk_metadata,
+                    f"Некорректная ссылка на запись КТалк: {rec_err}"
+                )
 
-            fn = (meet_info.get("name") or "").strip()
-            sn = (meet_info.get("surname") or "").strip()
-            if fn or sn:
-                real_teacher = f"{fn} {sn}".strip()
-                talk_metadata["author"] = real_teacher
-                if not teacher_name or teacher_name.strip() in ("Преподаватель", ""):
-                    teacher_name = real_teacher
+            # 1. Загружаем метаданные встречи и все артефакты (видео + транскрипт + саммари)
+            emit_stage("downloading")
+            meet_info = await fetch_talk.is_meet_available(lecture_url, api_key)
+            print(f"[KTalk] Метаданные встречи: {meet_info}", file=sys.stderr)
+            if meet_info:
+                talk_metadata["title"] = meet_info.get("title") or talk_metadata["title"]
+                talk_metadata["date"] = meet_info.get("date") or talk_metadata["date"]
+                talk_metadata["login"] = meet_info.get("login") or ""
 
-        artifacts = await fetch_talk.download_all_artifacts_by_url(lecture_url, api_key, task_prefix=task_id)
-        video_path = artifacts.get("video")
+                fn = (meet_info.get("name") or "").strip()
+                sn = (meet_info.get("surname") or "").strip()
+                if fn or sn:
+                    real_teacher = f"{fn} {sn}".strip()
+                    talk_metadata["author"] = real_teacher
+                    if not teacher_name or teacher_name.strip() in ("Преподаватель", ""):
+                        teacher_name = real_teacher
+
+            artifacts = await fetch_talk.download_all_artifacts_by_url(lecture_url, api_key, task_prefix=task_id)
+            video_path = artifacts.get("video")
 
         # ПРИНЦИП КРИСТАЛЬНОЙ ЧЕСТНОСТИ: если видео не скачалось — немедленная честная ошибка, без проверки вслепую!
         if not video_path or not os.path.exists(video_path):
-            video_err = artifacts.get("video_error") or "Не удалось скачать видеозапись лекции с Контур.Толка."
+            default_dl_err = (
+                "Не удалось скачать видеофайл по публичной ссылке Яндекс.Диска."
+                if is_yd_source
+                else "Не удалось скачать видеозапись лекции с Контур.Толка."
+            )
+            video_err = artifacts.get("video_error") or default_dl_err
             err_msg = f"{video_err} По правилам честной проверки без видеозаписи (аудио и кадров) анализ не выполняется."
             print(f"[Pipeline] Ошибка скачивания видео: {err_msg}", file=sys.stderr)
             return _build_failed_task(
@@ -428,13 +467,14 @@ async def execute_ktalk_gigachat_pipeline(
         # (включает полную длину system_prompt + статической части user_text, чтобы исключить выход за контекстное окно)
         system_prompt, active_criteria = build_system_prompt(additional_info)
         ai_settings = ai_gigachat.load_ai_settings()
+        source_label = "Яндекс.Диск" if is_yd_source else "КТалк"
         user_static_header = f"""--- МУЛЬТИМОДАЛЬНЫЕ МАТЕРИАЛЫ ЗАНЯТИЯ ---
 • Преподаватель: {teacher_name}
 • Предмет: {subject or 'Не указан'}
 • Группа: {group_name or 'Не указана'}
-• Название встречи в КТалк: {talk_metadata.get('title', 'Онлайн-занятие')}
+• Название записи ({source_label}): {talk_metadata.get('title', 'Онлайн-занятие')}
 • Дата проведения: {talk_metadata.get('date', '')}
-• Автор по данным КТалк: {talk_metadata.get('author', teacher_name)} ({talk_metadata.get('login', '')})
+• Автор: {talk_metadata.get('author', teacher_name)} ({talk_metadata.get('login', '')})
 
 АУДИОДОРОЖКА ВСТРЕЧИ:
 - Полная оригинальная аудиодорожка занятия прикреплена без обрезки (ID файла: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)
@@ -541,9 +581,9 @@ async def execute_ktalk_gigachat_pipeline(
 • Преподаватель: {teacher_name}
 • Предмет: {subject or 'Не указан'}
 • Группа: {group_name or 'Не указана'}
-• Название встречи в КТалк: {talk_metadata.get('title', 'Онлайн-занятие')}
+• Название записи ({source_label}): {talk_metadata.get('title', 'Онлайн-занятие')}
 • Дата проведения: {talk_metadata.get('date', '')}
-• Автор по данным КТалк: {talk_metadata.get('author', teacher_name)} ({talk_metadata.get('login', '')})
+• Автор: {talk_metadata.get('author', teacher_name)} ({talk_metadata.get('login', '')})
 
 АУДИОДОРОЖКА ВСТРЕЧИ:
 {audio_desc}
@@ -555,7 +595,7 @@ async def execute_ktalk_gigachat_pipeline(
 {planned_summary if planned_summary else 'Отсутствует'}
 
 Транскрипт общения с таймкодами реплик:
-{planned_transcript if planned_transcript else 'Транскрипт не предоставлен сервером КТалк; ориентируйся на аудиодорожку и кадры экрана.'}
+{planned_transcript if planned_transcript else f'Транскрипт отсутствует ({source_label}); ориентируйся на аудиодорожку и кадры экрана.'}
 
 ИНСТРУКЦИЯ ПО АНАЛИЗУ:
 1. Внимательно проанализируй аудиодорожку, прикреплённые кадры экрана и транскрипт в сопоставлении со стандартными и критическими критериями оценивания.

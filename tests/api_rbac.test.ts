@@ -93,13 +93,15 @@ describe('API, SQLite БД, RBAC, ротация/лимиты ИИ и экспо
     port = await getFreePort();
     baseUrl = `http://127.0.0.1:${port}`;
 
-    const tsxBin = path.join(ROOT_DIR, 'node_modules', '.bin', 'tsx');
-    serverProc = spawn(tsxBin, ['server.ts'], {
+    const venvPy = path.join(ROOT_DIR, '.venv', 'bin', 'python3');
+    const pyBin = fs.existsSync(venvPy) ? venvPy : 'python3';
+    serverProc = spawn(pyBin, ['app_server.py'], {
       cwd: ROOT_DIR,
       env: {
         ...process.env,
         PORT: String(port),
         NODE_ENV: 'production',
+        APP_DEV_MODE: '0',
         DB_TYPE: 'sqlite',
         APP_DATA_DIR: tempDataDir,
         TESTING_MODE: 'false',
@@ -443,7 +445,8 @@ describe('API, SQLite БД, RBAC, ротация/лимиты ИИ и экспо
     const upgradeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'olymp_upgrade_test_'));
     const upgradePort = await getFreePort();
     const upgradeUrl = `http://127.0.0.1:${upgradePort}`;
-    const tsxBin = path.join(ROOT_DIR, 'node_modules', '.bin', 'tsx');
+    const venvPy = path.join(ROOT_DIR, '.venv', 'bin', 'python3');
+    const pyBin = fs.existsSync(venvPy) ? venvPy : 'python3';
 
     let upgradeProc: ChildProcess | null = null;
     const stopUpgradeProc = async () => {
@@ -478,12 +481,13 @@ describe('API, SQLite БД, RBAC, ротация/лимиты ИИ и экспо
       fs.writeFileSync(path.join(upgradeDir, 'prompt_active.txt'), 'OLD_ACTIVE_PROMPT_TEXT', 'utf-8');
       fs.writeFileSync(path.join(upgradeDir, 'prompt_base.txt'), 'OLD_BASE_PROMPT_TEXT', 'utf-8');
 
-      upgradeProc = spawn(tsxBin, ['server.ts'], {
+      upgradeProc = spawn(pyBin, ['app_server.py'], {
         cwd: ROOT_DIR,
         env: {
           ...process.env,
           PORT: String(upgradePort),
           NODE_ENV: 'production',
+          APP_DEV_MODE: '0',
           DB_TYPE: 'sqlite',
           APP_DATA_DIR: upgradeDir,
           TESTING_MODE: 'false',
@@ -525,12 +529,13 @@ describe('API, SQLite БД, RBAC, ротация/лимиты ИИ и экспо
       await stopUpgradeProc();
 
       // Повторный запуск на той же БД — миграция НЕ затирает правку старшего куратора
-      upgradeProc = spawn(tsxBin, ['server.ts'], {
+      upgradeProc = spawn(pyBin, ['app_server.py'], {
         cwd: ROOT_DIR,
         env: {
           ...process.env,
           PORT: String(upgradePort),
           NODE_ENV: 'production',
+          APP_DEV_MODE: '0',
           DB_TYPE: 'sqlite',
           APP_DATA_DIR: upgradeDir,
           TESTING_MODE: 'false',

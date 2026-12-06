@@ -1,12 +1,15 @@
+import asyncio
 import io
+import json
+import logging
 import os
 import re
-import json
-import asyncio
-import logging
-import httpx
-from dotenv import load_dotenv
+from typing import Any, Dict, Optional
 from urllib.parse import urlparse
+
+from dotenv import load_dotenv
+import httpx
+
 import logger_config
 
 logger = logging.getLogger(__name__)
@@ -193,32 +196,48 @@ async def get_text_artifacts(client: httpx.AsyncClient, base_url: str, recording
 def process_and_save_text_artifacts(artifacts_data: dict, recording_key: str, folder_path: str, file_prefix: str = "") -> dict:
     """Парсит JSON-ответ, сохраняет файлы на диск и возвращает абсолютные пути к ним."""
     paths = {"transcript": None, "summary": None}
+    if not isinstance(artifacts_data, dict):
+        return paths
+
     safe_prefix = re.sub(r"[^a-zA-Z0-9_\-]", "_", file_prefix).strip("_") if file_prefix else ""
     base_name = f"{recording_key}_{safe_prefix}" if safe_prefix else recording_key
 
     # 1. Формируем и сохраняем Текстовую Расшифровку (Транскрипт)
-    transcription_data = artifacts_data.get("transcriptionV2") or {}
-    tracks = transcription_data.get("tracks", []) if isinstance(transcription_data, dict) else []
+    transcription_data = artifacts_data.get("transcriptionV2")
+    if not isinstance(transcription_data, dict):
+        transcription_data = {}
+    raw_tracks = transcription_data.get("tracks")
+    tracks = raw_tracks if isinstance(raw_tracks, list) else []
     all_extracted_chunks = []
 
     for track in tracks:
-        speaker_info = track.get("speaker", {}).get("userInfo") or {}
-        firstname = speaker_info.get("firstname") or ""
-        surname = speaker_info.get("surname") or ""
+        if not isinstance(track, dict):
+            continue
+        speaker_obj = track.get("speaker")
+        if not isinstance(speaker_obj, dict):
+            speaker_obj = {}
+        speaker_info = speaker_obj.get("userInfo")
+        if not isinstance(speaker_info, dict):
+            speaker_info = {}
+        firstname = str(speaker_info.get("firstname") or "").strip()
+        surname = str(speaker_info.get("surname") or "").strip()
         speaker_name = f"{firstname} {surname}".strip()
         if not speaker_name:
-            speaker_name = track.get("speaker", {}).get("anonymousName") or "Неизвестный спикер"
+            speaker_name = str(speaker_obj.get("anonymousName") or "").strip() or "Неизвестный спикер"
 
-        chunks = track.get("chunks", [])
+        raw_chunks = track.get("chunks")
+        chunks = raw_chunks if isinstance(raw_chunks, list) else []
         for chunk in chunks:
+            if not isinstance(chunk, dict):
+                continue
             all_extracted_chunks.append({
                 "time_ms": chunk.get("startTimeOffsetInMillis", 0),
                 "speaker": speaker_name,
-                "text": chunk.get("text", "")
+                "text": str(chunk.get("text") or ""),
             })
 
     if all_extracted_chunks:
-        all_extracted_chunks.sort(key=lambda x: x["time_ms"])
+        all_extracted_chunks.sort(key=lambda x: int(x.get("time_ms") or 0))
         transcript_path = os.path.abspath(os.path.join(folder_path, f"{base_name}_transcript.txt"))
 
         with open(transcript_path, "w", encoding="utf-8") as f:
@@ -237,46 +256,42 @@ def process_and_save_text_artifacts(artifacts_data: dict, recording_key: str, fo
         logger.warning("Массив реплик пуст. Текст разговора отсутствует.")
 
     # 2. Формируем и сохраняем ИИ-пересказ (Саммари)
-    summary_data = artifacts_data.get("shortSummaryV2") or {}
-    summary_chunks = summary_data.get("chunks", []) if isinstance(summary_data, dict) else []
+    summary_data = artifacts_data.get("shortSummaryV2")
+    if not isinstance(summary_data, dict):
+        summary_data = {}
+    raw_summary_chunks = summary_data.get("chunks")
+    summary_chunks = raw_summary_chunks if isinstance(raw_summary_chunks, list) else []
 
-    if summary_chunks:
+    valid_summary_texts = [
+        str(chunk.get("text") or "").strip()
+        for chunk in summary_chunks
+        if isinstance(chunk, dict) and str(chunk.get("text") or "").strip()
+    ]
+    if valid_summary_texts:
         summary_path = os.path.abspath(os.path.join(folder_path, f"{base_name}_summary.txt"))
 
         with open(summary_path, "w", encoding="utf-8") as f:
             f.write(f"Краткий пересказ встречи {recording_key}\n\n")
-            for chunk in summary_chunks:
-                text = chunk.get("text", "")
-                if text:
-                    f.write(f"{text}\n\n")
+            for text in valid_summary_texts:
+                f.write(f"{text}\n\n")
 
         logger.info(f"ИИ-Пересказ успешно записан на диск: {summary_path}")
         paths["summary"] = summary_path
     else:
         logger.info("Краткий пересказ (summary) для этой записи отсутствует на сервере.")
 
-    # protocol_data = artifacts_data.get("protocolV2") or {}
-    # protocol_chunks = protocol_data.get("chunks", []) if isinstance(protocol_data, dict) else []
-    #
-    # if protocol_chunks:
-    #     protocol_path = os.path.abspath(os.path.join(folder_path, f"{recording_key}_protocol.txt"))
-    #
-    #     with open(protocol_path, "w", encoding="utf-8") as f:
-    #         f.write(f"Протокол встречи {recording_key}\n\n")
-    #         for chunk in protocol_chunks:
-    #             text = chunk.get("text", "")
-    #             if text:
-    #                 f.write(f"{text}\n\n")
-    #
-    #     logger.info(f"ИИ-Протокол успешно записан на диск: {protocol_path}")
-    #     paths["protocol"] = protocol_path
-    # else:
-    #     logger.info("Протокол (protocol) для этой записи отсутствует на сервере.")
     return paths
 
 
-async def download_all_artifacts_by_url(record_url: str, api_key: str, task_prefix: str = "") -> dict:
+async def download_all_artifacts_by_url(
+    record_url: str,
+    api_key: str,
+    task_prefix: str = "",
+    artifacts_dir: Optional[str] = None,
+    **kwargs: Any,
+) -> dict:
     """Главная асинхронная функция-воркер. Возвращает словарь с абсолютными путями к сохраненным файлам."""
+    video_output_path = None
     try:
         if not api_key:
             raise ValueError("Для работы скрипта необходим api_key")
@@ -286,11 +301,11 @@ async def download_all_artifacts_by_url(record_url: str, api_key: str, task_pref
         safe_prefix = re.sub(r"[^a-zA-Z0-9_\-]", "_", task_prefix).strip("_") if task_prefix else ""
         base_name = f"{recording_key}_{safe_prefix}" if safe_prefix else recording_key
 
-        # Создаем целевую директорию artifacts
-        artifacts_dir = "artifacts"
-        os.makedirs(artifacts_dir, exist_ok=True)
+        # Создаем целевую директорию artifacts или используем переданную artifacts_dir
+        target_dir = artifacts_dir or "artifacts"
+        os.makedirs(target_dir, exist_ok=True)
 
-        video_output_path = os.path.join(artifacts_dir, f"{base_name}_video.mp4")
+        video_output_path = os.path.join(target_dir, f"{base_name}_video.mp4")
 
         # Таймауты потокового скачивания: read=60.0 защищает от «вечного» зависания сокета КТалк,
         # а download_talk_video автоматически докачает оборвавшийся файл через Range (до 4 попыток)
@@ -335,20 +350,29 @@ async def download_all_artifacts_by_url(record_url: str, api_key: str, task_pref
 
         text_paths = {"transcript": None, "summary": None}
         if not artifacts_has_error and artifacts_res:
-            text_paths = process_and_save_text_artifacts(artifacts_res, recording_key, artifacts_dir, file_prefix=safe_prefix)
+            try:
+                text_paths = process_and_save_text_artifacts(artifacts_res, recording_key, target_dir, file_prefix=safe_prefix)
+            except Exception as text_err:
+                logger.warning(f"Не удалось разобрать текстовые артефакты (продолжаем без транскрипта): {text_err}", exc_info=True)
 
         logger.info("Обработка всех доступных материалов завершена!")
 
         return {
             "video": video_result_path,
             "video_error": video_err_box.get("error"),
-            "transcript": text_paths["transcript"],
-            "summary": text_paths["summary"]
+            "transcript": text_paths.get("transcript"),
+            "summary": text_paths.get("summary"),
+            "audio": None,
         }
 
     except Exception as e:
         logger.error(f"Ошибка выполнения download_all_artifacts_by_url: {e}", exc_info=True)
-        return {"video": None, "video_error": str(e), "audio": None, "transcript": None, "summary": None}
+        existing_video = (
+            os.path.abspath(video_output_path)
+            if video_output_path and os.path.exists(video_output_path) and os.path.getsize(video_output_path) > 0
+            else None
+        )
+        return {"video": existing_video, "video_error": str(e), "audio": None, "transcript": None, "summary": None}
 
 
 async def is_meet_available(record_url: str, api_key: str) -> dict:

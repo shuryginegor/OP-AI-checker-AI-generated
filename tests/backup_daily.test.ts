@@ -30,36 +30,48 @@ describe('Ежесуточные бэкапы Docker, БД и конфигура
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     fs.utimesSync(staleSnapshot, thirtyDaysAgo, thirtyDaysAgo);
 
-    process.env.APP_DATA_DIR = appDataDir;
-    process.env.DB_TYPE = 'sqlite';
+    const venvPy = path.join(ROOT_DIR, '.venv', 'bin', 'python3');
+    const pyBin = fs.existsSync(venvPy) ? venvPy : 'python3';
 
-    const dbMod = await import('../db');
-    await dbMod.initDatabase();
+    const pyScript = `
+import asyncio, json, sys
+from py_db import db
+async def main():
+    await db.init()
+    await db.insert_lecture_task({
+        "id": "lec_backup_test_1",
+        "lectureUrl": "https://olymp.ktalk.ru/recordings/backup_1",
+        "teacherName": "Мария Соколова",
+        "subject": "Олимпиадная физика",
+        "groupName": "10 класс",
+        "date": "2026-11-18 19:00",
+        "totalScore": 94,
+        "criticalViolations": [],
+        "positiveHighlights": ["Чёткое объяснение"],
+        "recommendations": [],
+        "criteria": [{"id": 1, "text": "К1", "passed": True, "score": 5, "penaltyScore": 0}],
+        "status": "completed",
+        "progressPct": 100,
+        "curatorEmail": "shurygin.egor2009@gmail.com",
+        "createdAt": "2026-11-18T19:00:00Z",
+        "applicableCount": 1,
+        "earnedPoints": 5,
+        "maxPoints": 5,
+    })
+    await db.save_ai_settings({"maxRequestTokens": 100000, "reservedOutputTokens": 8192, "enableModelRotation": True}, "test")
+    res = await db.create_daily_full_backup(sys.argv[1], 14)
+    await db.close()
+    print(json.dumps(res, ensure_ascii=False))
+asyncio.run(main())
+`;
 
-    await dbMod.insertLectureTask({
-      id: 'lec_backup_test_1',
-      lectureUrl: 'https://olymp.ktalk.ru/recordings/backup_1',
-      teacherName: 'Мария Соколова',
-      subject: 'Олимпиадная физика',
-      groupName: '10 класс',
-      date: '2026-11-18 19:00',
-      totalScore: 94,
-      criticalViolations: [],
-      positiveHighlights: ['Чёткое объяснение'],
-      recommendations: [],
-      criteria: [{ id: 1, text: 'К1', passed: true, score: 5, penaltyScore: 0 }],
-      status: 'completed',
-      progressPct: 100,
-      curatorEmail: 'shurygin.egor2009@gmail.com',
-      createdAt: new Date().toISOString(),
-      applicableCount: 1,
-      earnedPoints: 5,
-      maxPoints: 5
+    const stdout = execFileSync(pyBin, ['-c', pyScript, customBackupDir], {
+      cwd: ROOT_DIR,
+      env: { ...process.env, APP_DATA_DIR: appDataDir, DB_TYPE: 'sqlite' },
+      encoding: 'utf-8'
     });
-
-    await dbMod.saveAISettingsInDB({ maxRequestTokens: 100000, reservedOutputTokens: 8192, enableModelRotation: true }, 'test');
-
-    const res = await dbMod.createDailyFullBackup(customBackupDir, 14);
+    const lines = stdout.trim().split(/\r?\n/);
+    const res = JSON.parse(lines[lines.length - 1]);
     assert.equal(res.verified, true);
     assert.ok(res.snapshotPath && fs.existsSync(res.snapshotPath), 'Должен существовать файл daily_snapshot_*.json.gz');
     assert.ok(res.sqliteBackupPath && fs.existsSync(res.sqliteBackupPath), 'Должен существовать файл app_database_*.sqlite.gz');
@@ -70,6 +82,7 @@ describe('Ежесуточные бэкапы Docker, БД и конфигура
     assert.ok(unpackedJson.curators.length >= 1);
     assert.equal(unpackedJson.lectureTasks.length, 1);
     assert.equal(unpackedJson.lectureTasks[0].teacherName, 'Мария Соколова');
+    assert.ok(Array.isArray(unpackedJson.lessons));
     assert.equal(unpackedJson.criteriaConfigs?.ai_settings?.maxRequestTokens, 100000);
 
     // Проверяем, что gzip-копия SQLite не пустая и содержит заголовок SQLite format 3

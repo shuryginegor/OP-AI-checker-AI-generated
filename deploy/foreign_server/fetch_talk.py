@@ -4,6 +4,7 @@ import re
 import json
 import asyncio
 import logging
+from typing import Any, Optional
 import httpx
 from dotenv import load_dotenv
 from urllib.parse import urlparse
@@ -174,7 +175,13 @@ def process_and_save_text_artifacts(artifacts_data: dict, recording_key: str, fo
     return paths
 
 
-async def download_all_artifacts_by_url(record_url: str, api_key: str) -> dict:
+async def download_all_artifacts_by_url(
+    record_url: str,
+    api_key: str,
+    task_prefix: str = "",
+    artifacts_dir: Optional[str] = None,
+    **kwargs: Any,
+) -> dict:
     """Главная асинхронная функция-воркер. Возвращает словарь с абсолютными путями к сохраненным файлам."""
     try:
         if not api_key:
@@ -182,13 +189,15 @@ async def download_all_artifacts_by_url(record_url: str, api_key: str) -> dict:
 
         base_url = get_base_url_from_url(record_url)
         recording_key = extract_record_id(record_url)
+        safe_prefix = re.sub(r"[^a-zA-Z0-9_\-]", "_", task_prefix).strip("_") if task_prefix else ""
+        base_name = f"{recording_key}_{safe_prefix}" if safe_prefix else recording_key
 
-        # Создаем целевую директорию artifacts
-        artifacts_dir = "artifacts"
-        os.makedirs(artifacts_dir, exist_ok=True)
+        # Создаем целевую директорию artifacts или используем переданную
+        target_dir = artifacts_dir or "artifacts"
+        os.makedirs(target_dir, exist_ok=True)
 
-        video_output_path = os.path.join(artifacts_dir, f"{recording_key}_video.mp4")
-        audio_output_path = os.path.join(artifacts_dir, f"{recording_key}_audio.mp3")
+        video_output_path = os.path.join(target_dir, f"{base_name}_video.mp4")
+        audio_output_path = os.path.join(target_dir, f"{base_name}_audio.mp3")
 
         # Настройки таймаутов, убирающие ошибку ReadTimeout при скачивании тяжелых видео чанками
         timeout_settings = httpx.Timeout(connect=15.0, read=None, write=20.0, pool=15.0)

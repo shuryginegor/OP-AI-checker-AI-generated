@@ -8,17 +8,13 @@ import {
   Check,
   X,
   AlertTriangle,
-  Lock,
-  Mail,
   Loader2,
   Sliders,
-  Sparkles,
   Layers,
   Save,
   RotateCcw,
   CheckCircle2,
-  Key,
-  Info
+  Info,
 } from 'lucide-react';
 
 export interface StandardCriterion {
@@ -53,19 +49,17 @@ const CATEGORY_OPTIONS = [
   'Техническое качество',
   'Визуал',
   'Безопасность',
-  'Другое'
+  'Другое',
 ];
 
 export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
   authToken,
   currentUserEmail,
-  onConfigUpdated
+  onConfigUpdated,
 }) => {
-  // Исходные (сохраненные в БД) списки
   const [savedStandard, setSavedStandard] = useState<StandardCriterion[]>([]);
   const [savedCritical, setSavedCritical] = useState<CriticalCriterion[]>([]);
 
-  // Драфт-версии (редактируемые)
   const [draftStandard, setDraftStandard] = useState<StandardCriterion[]>([]);
   const [draftCritical, setDraftCritical] = useState<CriticalCriterion[]>([]);
 
@@ -73,28 +67,23 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
   const [error, setError] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState<string>('');
 
-  // Навигация и фильтры внутри менеджера
   const [activeSubTab, setActiveSubTab] = useState<'standard' | 'critical'>('standard');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Состояние создания/редактирования Стандартного критерия
   const [isEditingStandard, setIsEditingStandard] = useState<boolean>(false);
   const [editingStandardId, setEditingStandardId] = useState<number | null>(null);
   const [stdCategoryInput, setStdCategoryInput] = useState<string>('Педагогика');
   const [stdCustomCategoryInput, setStdCustomCategoryInput] = useState<string>('');
   const [stdTextInput, setStdTextInput] = useState<string>('');
 
-  // Состояние создания/редактирования Критического критерия
   const [isEditingCritical, setIsEditingCritical] = useState<boolean>(false);
   const [editingCriticalId, setEditingCriticalId] = useState<number | null>(null);
   const [critTitleInput, setCritTitleInput] = useState<string>('');
   const [critDescInput, setCritDescInput] = useState<string>('');
 
-  // Модальное окно подтверждения удаления без нативных диалогов браузера
   const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<{ type: 'standard' | 'critical'; id: number } | null>(null);
 
-  // Модальное окно подтверждения 2FA OTP
   const [showOtpModal, setShowOtpModal] = useState<boolean>(false);
   const [otpCode, setOtpCode] = useState<string>('');
   const [isRequestingOtp, setIsRequestingOtp] = useState<boolean>(false);
@@ -108,13 +97,12 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
   const renumberCritical = (list: CriticalCriterion[]): CriticalCriterion[] =>
     list.map((item, idx) => ({ ...item, id: idx + 1 }));
 
-  // Загрузка конфигурации из БД
   const fetchCriteriaConfig = async () => {
     setLoading(true);
     setError('');
     try {
       const res = await fetch('/api/criteria/config', {
-        headers: { Authorization: `Bearer ${authToken}` }
+        headers: { Authorization: `Bearer ${authToken}` },
       });
       const data = await res.json();
       if (data.success) {
@@ -125,7 +113,7 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
       } else {
         setError(data.message || 'Ошибка загрузки конфигурации критериев');
       }
-    } catch (err) {
+    } catch {
       setError('Ошибка соединения с сервером');
     } finally {
       setLoading(false);
@@ -136,12 +124,10 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
     fetchCriteriaConfig();
   }, [authToken]);
 
-  // Проверка наличя несохраненных изменений
   const hasChanges =
     JSON.stringify(savedStandard) !== JSON.stringify(draftStandard) ||
     JSON.stringify(savedCritical) !== JSON.stringify(draftCritical);
 
-  // Сброс драфта
   const handleResetDraft = () => {
     setDraftStandard(JSON.parse(JSON.stringify(savedStandard)));
     setDraftCritical(JSON.parse(JSON.stringify(savedCritical)));
@@ -152,7 +138,6 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
     setTimeout(() => setSuccessMsg(''), 4000);
   };
 
-  // --- Операции со Стандартными критериями ---
   const handleOpenAddStandard = () => {
     setEditingStandardId(null);
     setStdCategoryInput('Педагогика');
@@ -204,8 +189,8 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
           {
             id: prev.length + 1,
             category: finalCategory,
-            text: finalText
-          }
+            text: finalText,
+          },
         ])
       );
     }
@@ -218,7 +203,6 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
     setConfirmDeleteTarget({ type: 'standard', id });
   };
 
-  // --- Операции с Критическими критериями ---
   const handleOpenAddCritical = () => {
     setEditingCriticalId(null);
     setCritTitleInput('');
@@ -258,8 +242,8 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
           {
             id: prev.length + 1,
             title,
-            desc
-          }
+            desc,
+          },
         ])
       );
     }
@@ -286,7 +270,6 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
     setConfirmDeleteTarget(null);
   };
 
-  // --- 2FA OTP Этапы Сохранения ---
   const handleStartSaveProcess = async () => {
     if (draftStandard.length === 0) {
       setError('В списке должен быть хотя бы один стандартный критерий.');
@@ -303,12 +286,12 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`
+          Authorization: `Bearer ${authToken}`,
         },
         body: JSON.stringify({
           standardCount: draftStandard.length,
-          criticalCount: draftCritical.length
-        })
+          criticalCount: draftCritical.length,
+        }),
       });
 
       const data = await res.json();
@@ -319,7 +302,7 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
       } else {
         setOtpError(data.message || 'Ошибка отправки 2FA-кода');
       }
-    } catch (err) {
+    } catch {
       setOtpError('Ошибка связи с сервером при запросе 2FA-кода');
     } finally {
       setIsRequestingOtp(false);
@@ -344,13 +327,13 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`
+          Authorization: `Bearer ${authToken}`,
         },
         body: JSON.stringify({
           code: otpCode.trim(),
           standardCriteria: normalizedStd,
-          criticalCriteria: normalizedCrit
-        })
+          criticalCriteria: normalizedCrit,
+        }),
       });
 
       const data = await res.json();
@@ -368,14 +351,13 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
       } else {
         setOtpError(data.message || 'Неверный код 2FA подтверждения');
       }
-    } catch (err) {
+    } catch {
       setOtpError('Ошибка сохранения данных на сервере');
     } finally {
       setIsVerifyingOtp(false);
     }
   };
 
-  // Вычисление категорий
   const allCategories = Array.from(
     new Set(draftStandard.map((c) => c.category))
   );
@@ -401,8 +383,8 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center p-16 space-y-4">
-        <Loader2 className="w-10 h-10 text-indigo-400 animate-spin" />
-        <p className="text-sm font-medium text-indigo-300">
+        <Loader2 className="w-10 h-10 text-amber-500 animate-spin" />
+        <p className="text-sm font-medium text-[var(--text-secondary)]">
           Загрузка конфигурации критериев из базы данных...
         </p>
       </div>
@@ -412,38 +394,29 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
   return (
     <div className="space-y-6">
       {/* Шапка раздела */}
-      <div className="bg-[#1B153B]/90 border border-indigo-500/30 rounded-2xl p-6 shadow-xl relative overflow-hidden backdrop-blur-md">
-        <div className="absolute -right-12 -top-12 w-64 h-64 bg-indigo-600/10 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+      <div className="bg-[var(--bg-surface)] border border-amber-300/70 dark:border-amber-500/30 rounded-3xl p-6 shadow-sm space-y-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
-            <div className="flex items-center gap-3 mb-2">
-              <span className="bg-[#FF5252]/15 text-[#FF5252] border border-[#FF5252]/30 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5" /> ТОЛЬКО ДЛЯ СТАРШИХ КУРАТОРОВ
-              </span>
-              <span className="text-xs text-indigo-300 bg-indigo-950/60 border border-indigo-500/20 px-3 py-1 rounded-full font-medium">
-                Динамическое масштабирование шкалы
+            <div className="flex items-center gap-2 mb-2">
+              <span className="bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30 px-2.5 py-0.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5" /> Только для старших кураторов
               </span>
             </div>
-            <h1 className="text-2xl font-black text-white tracking-wide flex items-center gap-3">
-              <Sliders className="w-7 h-7 text-[#FF5252]" />
+            <h1 className="text-2xl font-black text-[var(--text-primary)] tracking-tight flex items-center gap-3">
+              <Sliders className="w-6 h-6 text-[#FF5252]" />
               Управление критериями методического аудита
             </h1>
-            <p className="text-sm text-indigo-200/80 mt-1 max-w-2xl">
-              Настраивайте состав и формулировки стандартных и критических
-              критериев. Количество критериев, максимальный балл (N × 5) и
-              правила проверки пересчитываются автоматически. Сохранение
-              требует подтверждения кодом 2FA.
+            <p className="text-xs text-[var(--text-secondary)] mt-1 max-w-2xl leading-relaxed">
+              Настраивайте состав и формулировки стандартных и критических критериев. Максимальный балл (N × 5) и правила проверки пересчитываются автоматически. Сохранение требует кода 2FA.
             </p>
           </div>
 
-          {/* Плашка статуса и кнопки сохранения */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
             {hasChanges && (
               <button
                 type="button"
                 onClick={handleResetDraft}
-                className="px-4 py-2.5 bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-600/50 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2"
+                className="px-4 py-2.5 bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
                 Сбросить
@@ -454,73 +427,71 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
               type="button"
               onClick={handleStartSaveProcess}
               disabled={!hasChanges}
-              className={`px-6 py-3 rounded-xl font-bold text-sm transition-all duration-200 flex items-center justify-center gap-2.5 shadow-lg ${
+              className={`px-5 py-2.5 rounded-xl font-bold text-xs transition-colors flex items-center justify-center gap-2 shadow-sm ${
                 hasChanges
-                  ? 'bg-gradient-to-r from-[#FF5252] to-[#FF7B7B] text-white hover:opacity-95 shadow-[#FF5252]/25 animate-pulse'
-                  : 'bg-indigo-950/40 border border-indigo-800/40 text-indigo-400 cursor-not-allowed opacity-60'
+                  ? 'bg-[#FF5252] hover:bg-[#ff3b3b] text-white cursor-pointer'
+                  : 'bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-[var(--text-muted)] cursor-not-allowed'
               }`}
             >
               <Save className="w-4 h-4" />
-              {hasChanges
-                ? 'Сохранить изменения (2FA)'
-                : 'Сохранено в БД'}
+              {hasChanges ? 'Сохранить изменения (2FA)' : 'Сохранено в БД'}
             </button>
           </div>
         </div>
 
         {/* Информационные плашки счетчиков */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6 pt-6 border-t border-indigo-500/20">
-          <div className="bg-indigo-950/50 border border-indigo-500/20 rounded-xl p-3.5 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-indigo-500/15 flex items-center justify-center text-indigo-400 font-bold shrink-0">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-5 border-t border-[var(--border-subtle)]">
+          <div className="bg-[var(--bg-inset)] border border-[var(--border-subtle)] rounded-xl p-3.5 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-amber-100 dark:bg-amber-500/15 flex items-center justify-center text-amber-800 dark:text-amber-300 font-bold shrink-0 font-mono">
               {draftStandard.length}
             </div>
             <div>
-              <div className="text-xs text-indigo-300 font-medium">
+              <div className="text-[11px] text-[var(--text-muted)] font-medium">
                 Стандартных критериев
               </div>
-              <div className="text-sm font-bold text-white">
-                {draftStandard.length} вопросов
+              <div className="text-sm font-bold text-[var(--text-primary)]">
+                {draftStandard.length} пунктов
               </div>
             </div>
           </div>
 
-          <div className="bg-indigo-950/50 border border-indigo-500/20 rounded-xl p-3.5 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-red-500/15 flex items-center justify-center text-red-400 font-bold shrink-0">
+          <div className="bg-[var(--bg-inset)] border border-[var(--border-subtle)] rounded-xl p-3.5 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-rose-100 dark:bg-rose-500/15 flex items-center justify-center text-rose-700 dark:text-rose-300 font-bold shrink-0 font-mono">
               {draftCritical.length}
             </div>
             <div>
-              <div className="text-xs text-indigo-300 font-medium">
+              <div className="text-[11px] text-[var(--text-muted)] font-medium">
                 Критический контроль
               </div>
-              <div className="text-sm font-bold text-white">
+              <div className="text-sm font-bold text-[var(--text-primary)]">
                 {draftCritical.length} нарушений
               </div>
             </div>
           </div>
 
-          <div className="bg-indigo-950/50 border border-indigo-500/20 rounded-xl p-3.5 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-emerald-500/15 flex items-center justify-center text-emerald-400 font-bold shrink-0">
+          <div className="bg-[var(--bg-inset)] border border-[var(--border-subtle)] rounded-xl p-3.5 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-emerald-100 dark:bg-emerald-500/15 flex items-center justify-center text-emerald-700 dark:text-emerald-300 font-bold shrink-0 font-mono">
               {draftStandard.length * 5}
             </div>
             <div>
-              <div className="text-xs text-indigo-300 font-medium">
+              <div className="text-[11px] text-[var(--text-muted)] font-medium">
                 Максимальный балл
               </div>
-              <div className="text-sm font-bold text-white">
+              <div className="text-sm font-bold text-[var(--text-primary)]">
                 {draftStandard.length * 5} очков (100%)
               </div>
             </div>
           </div>
 
-          <div className="bg-indigo-950/50 border border-indigo-500/20 rounded-xl p-3.5 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-sky-500/15 flex items-center justify-center text-sky-400 font-bold shrink-0">
+          <div className="bg-[var(--bg-inset)] border border-[var(--border-subtle)] rounded-xl p-3.5 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-teal-100 dark:bg-teal-500/15 flex items-center justify-center text-teal-800 dark:text-teal-300 font-bold shrink-0 font-mono">
               {allCategories.length}
             </div>
             <div>
-              <div className="text-xs text-indigo-300 font-medium">
+              <div className="text-[11px] text-[var(--text-muted)] font-medium">
                 Активных категорий
               </div>
-              <div className="text-sm font-bold text-white">
+              <div className="text-sm font-bold text-[var(--text-primary)]">
                 {allCategories.length} тем
               </div>
             </div>
@@ -528,15 +499,14 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
         </div>
       </div>
 
-      {/* Сообщения о статусе */}
       {error && (
-        <div className="bg-red-500/10 border border-red-500/30 text-red-300 px-5 py-4 rounded-xl text-sm flex items-center gap-3">
-          <AlertTriangle className="w-5 h-5 text-red-400 shrink-0" />
+        <div className="bg-rose-50 dark:bg-rose-500/10 border border-rose-300 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 px-5 py-4 rounded-xl text-sm flex items-center gap-3">
+          <AlertTriangle className="w-5 h-5 shrink-0" />
           <span>{error}</span>
           <button
             type="button"
             onClick={() => setError('')}
-            className="ml-auto text-red-400 hover:text-red-200"
+            className="ml-auto hover:opacity-75 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -544,13 +514,13 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
       )}
 
       {successMsg && (
-        <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 px-5 py-4 rounded-xl text-sm flex items-center gap-3">
-          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+        <div className="bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-300 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 px-5 py-4 rounded-xl text-sm flex items-center gap-3">
+          <CheckCircle2 className="w-5 h-5 shrink-0" />
           <span>{successMsg}</span>
           <button
             type="button"
             onClick={() => setSuccessMsg('')}
-            className="ml-auto text-emerald-400 hover:text-emerald-200"
+            className="ml-auto hover:opacity-75 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -559,14 +529,14 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
 
       {/* Вкладки подраздела и Поиск */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-2 p-1.5 bg-[#1B153B] border border-indigo-500/20 rounded-xl">
+        <div className="flex items-center gap-2 p-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl">
           <button
             type="button"
             onClick={() => setActiveSubTab('standard')}
-            className={`px-5 py-2.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${
+            className={`px-5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
               activeSubTab === 'standard'
-                ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-md'
-                : 'text-indigo-300 hover:text-white hover:bg-indigo-950/40'
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-inset)]'
             }`}
           >
             <Layers className="w-4 h-4" />
@@ -576,10 +546,10 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
           <button
             type="button"
             onClick={() => setActiveSubTab('critical')}
-            className={`px-5 py-2.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${
+            className={`px-5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
               activeSubTab === 'critical'
-                ? 'bg-gradient-to-r from-red-600 to-rose-700 text-white shadow-md'
-                : 'text-indigo-300 hover:text-white hover:bg-indigo-950/40'
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-inset)]'
             }`}
           >
             <AlertTriangle className="w-4 h-4" />
@@ -589,13 +559,13 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
 
         <div className="flex items-center gap-3">
           <div className="relative flex-1 sm:w-72">
-            <Search className="w-4 h-4 absolute left-3.5 top-3 text-indigo-400" />
+            <Search className="w-4 h-4 absolute left-3.5 top-2.5 text-[var(--text-muted)]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Поиск по названию или тексту..."
-              className="w-full pl-10 pr-4 py-2 bg-[#14102C] border border-indigo-500/30 rounded-xl text-xs text-white placeholder-indigo-400/60 focus:outline-none focus:border-indigo-400"
+              className="w-full pl-10 pr-4 py-2 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-amber-500"
             />
           </div>
 
@@ -603,7 +573,7 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
             <button
               type="button"
               onClick={handleOpenAddStandard}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition flex items-center gap-2 shrink-0 shadow-lg shadow-emerald-950/50"
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition flex items-center gap-2 shrink-0 shadow-sm cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Добавить критерий
@@ -612,7 +582,7 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
             <button
               type="button"
               onClick={handleOpenAddCritical}
-              className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-xl transition flex items-center gap-2 shrink-0 shadow-lg shadow-red-950/50"
+              className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl transition flex items-center gap-2 shrink-0 shadow-sm cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Добавить критическое нарушение
@@ -621,18 +591,17 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
         </div>
       </div>
 
-      {/* --- ПОДРАЗДЕЛ 1: СТАНДАРТНЫЕ КРИТЕРИИ --- */}
+      {/* СТАНДАРТНЫЕ КРИТЕРИИ */}
       {activeSubTab === 'standard' && (
         <div className="space-y-4">
-          {/* Фильтр по категориям */}
           <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
             <button
               type="button"
               onClick={() => setSelectedCategory('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer border ${
                 selectedCategory === 'all'
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-indigo-950/60 text-indigo-300 border border-indigo-500/20 hover:text-white'
+                  ? 'bg-amber-600 border-amber-600 text-white'
+                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
               }`}
             >
               Все категории ({draftStandard.length})
@@ -644,10 +613,10 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
                   key={cat}
                   type="button"
                   onClick={() => setSelectedCategory(cat)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer border ${
                     selectedCategory === cat
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-indigo-950/60 text-indigo-300 border border-indigo-500/20 hover:text-white'
+                      ? 'bg-amber-600 border-amber-600 text-white'
+                      : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   {cat} ({count})
@@ -656,15 +625,14 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
             })}
           </div>
 
-          {/* Форма добавления/редактирования стандартного критерия */}
           {isEditingStandard && (
             <form
               onSubmit={handleSaveStandardItem}
-              className="bg-[#1B153B] border-2 border-indigo-500/50 rounded-2xl p-6 shadow-2xl space-y-4 animate-fadeIn"
+              className="bg-[var(--bg-surface)] border-2 border-amber-500/60 rounded-2xl p-6 shadow-xl space-y-4 animate-fade-in"
             >
-              <div className="flex items-center justify-between border-b border-indigo-500/20 pb-3">
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Edit3 className="w-4 h-4 text-indigo-400" />
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+                <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                  <Edit3 className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                   {editingStandardId !== null
                     ? `Редактирование критерия №${editingStandardId}`
                     : 'Добавление нового стандартного критерия'}
@@ -672,7 +640,7 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEditingStandard(false)}
-                  className="text-indigo-300 hover:text-white"
+                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -680,13 +648,13 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-indigo-200 mb-1">
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
                     Категория методического контроля:
                   </label>
                   <select
                     value={stdCategoryInput}
                     onChange={(e) => setStdCategoryInput(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#14102C] border border-indigo-500/30 rounded-xl text-xs text-white focus:outline-none focus:border-indigo-400"
+                    className="w-full px-3 py-2 bg-[var(--bg-inset)] border border-[var(--border-subtle)] rounded-xl text-xs text-[var(--text-primary)] focus:outline-none focus:border-amber-500"
                   >
                     {CATEGORY_OPTIONS.map((opt) => (
                       <option key={opt} value={opt}>
@@ -698,7 +666,7 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
 
                 {stdCategoryInput === 'Другое' && (
                   <div>
-                    <label className="block text-xs font-semibold text-indigo-200 mb-1">
+                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
                       Укажите название новой категории:
                     </label>
                     <input
@@ -706,14 +674,14 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
                       value={stdCustomCategoryInput}
                       onChange={(e) => setStdCustomCategoryInput(e.target.value)}
                       placeholder="Например: Взаимодействие с ассистентом"
-                      className="w-full px-3 py-2 bg-[#14102C] border border-indigo-500/30 rounded-xl text-xs text-white focus:outline-none focus:border-indigo-400"
+                      className="w-full px-3 py-2 bg-[var(--bg-inset)] border border-[var(--border-subtle)] rounded-xl text-xs text-[var(--text-primary)] focus:outline-none focus:border-amber-500"
                     />
                   </div>
                 )}
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-indigo-200 mb-1">
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
                   Текст проверяемого критерия (формулировка требования):
                 </label>
                 <textarea
@@ -721,7 +689,7 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
                   value={stdTextInput}
                   onChange={(e) => setStdTextInput(e.target.value)}
                   placeholder="Введите полное и точное описание требования к преподавателю..."
-                  className="w-full px-3.5 py-2.5 bg-[#14102C] border border-indigo-500/30 rounded-xl text-xs text-white focus:outline-none focus:border-indigo-400"
+                  className="w-full px-3.5 py-2.5 bg-[var(--bg-inset)] border border-[var(--border-subtle)] rounded-xl text-xs text-[var(--text-primary)] focus:outline-none focus:border-amber-500"
                 />
               </div>
 
@@ -729,13 +697,13 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEditingStandard(false)}
-                  className="px-4 py-2 bg-slate-800 text-slate-300 text-xs font-bold rounded-xl hover:bg-slate-700"
+                  className="px-4 py-2 bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs font-bold rounded-xl hover:bg-[var(--bg-hover)] cursor-pointer"
                 >
                   Отмена
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-emerald-600 text-white text-xs font-bold rounded-xl hover:bg-emerald-500 flex items-center gap-1.5 shadow-md shadow-emerald-950/50"
+                  className="px-5 py-2 bg-emerald-600 text-white text-xs font-bold rounded-xl hover:bg-emerald-500 flex items-center gap-1.5 shadow-sm cursor-pointer"
                 >
                   <Check className="w-4 h-4" />
                   Применить изменения в черновик
@@ -744,39 +712,38 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
             </form>
           )}
 
-          {/* Список критериев */}
           <div className="grid grid-cols-1 gap-3">
             {filteredStandard.length === 0 ? (
-              <div className="p-8 text-center bg-[#1B153B]/50 border border-indigo-500/20 rounded-2xl text-indigo-300 text-xs">
+              <div className="p-8 text-center bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl text-[var(--text-muted)] text-xs">
                 Критерии по заданным параметрам поиска не найдены.
               </div>
             ) : (
-              filteredStandard.map((item, idx) => (
+              filteredStandard.map((item) => (
                 <div
                   key={item.id}
-                  className="bg-[#1B153B]/80 border border-indigo-500/20 hover:border-indigo-500/40 rounded-xl p-4 transition flex items-start justify-between gap-4 group"
+                  className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-amber-400/70 rounded-xl p-4 transition flex items-start justify-between gap-4 group shadow-sm"
                 >
                   <div className="flex items-start gap-3.5">
-                    <span className="w-7 h-7 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                    <span className="w-7 h-7 rounded-lg bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs font-bold font-mono flex items-center justify-center shrink-0 mt-0.5">
                       #{item.id}
                     </span>
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="bg-indigo-950 border border-indigo-500/30 text-indigo-300 text-[10px] font-bold px-2.5 py-0.5 rounded-md">
+                        <span className="bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-[10px] font-bold px-2.5 py-0.5 rounded-md">
                           {item.category}
                         </span>
                       </div>
-                      <p className="text-xs text-white leading-relaxed">
+                      <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                         {item.text}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0 opacity-80 group-hover:opacity-100 transition">
+                  <div className="flex items-center gap-2 shrink-0 opacity-85 group-hover:opacity-100 transition">
                     <button
                       type="button"
                       onClick={() => handleOpenEditStandard(item)}
-                      className="p-1.5 bg-indigo-950/80 hover:bg-indigo-900 border border-indigo-500/30 text-indigo-300 rounded-lg transition"
+                      className="p-1.5 bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)] rounded-lg transition cursor-pointer"
                       title="Редактировать"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
@@ -784,7 +751,7 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
                     <button
                       type="button"
                       onClick={() => handleDeleteStandard(item.id)}
-                      className="p-1.5 bg-red-950/40 hover:bg-red-900/60 border border-red-500/30 text-red-400 rounded-lg transition"
+                      className="p-1.5 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-300 dark:border-rose-500/30 text-rose-700 dark:text-rose-400 rounded-lg transition cursor-pointer"
                       title="Удалить"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -797,18 +764,17 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
         </div>
       )}
 
-      {/* --- ПОДРАЗДЕЛ 2: КРИТИЧЕСКИЙ КОНТРОЛЬ --- */}
+      {/* КРИТИЧЕСКИЙ КОНТРОЛЬ */}
       {activeSubTab === 'critical' && (
         <div className="space-y-4">
-          {/* Форма добавления/редактирования критического критерия */}
           {isEditingCritical && (
             <form
               onSubmit={handleSaveCriticalItem}
-              className="bg-[#1B153B] border-2 border-red-500/50 rounded-2xl p-6 shadow-2xl space-y-4 animate-fadeIn"
+              className="bg-[var(--bg-surface)] border-2 border-rose-500/60 rounded-2xl p-6 shadow-xl space-y-4 animate-fade-in"
             >
-              <div className="flex items-center justify-between border-b border-red-500/20 pb-3">
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-red-400" />
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+                <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
                   {editingCriticalId !== null
                     ? `Редактирование критического нарушения №${editingCriticalId}`
                     : 'Добавление нового критического нарушения'}
@@ -816,14 +782,14 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEditingCritical(false)}
-                  className="text-indigo-300 hover:text-white"
+                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-indigo-200 mb-1">
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
                   Название критического инцидента:
                 </label>
                 <input
@@ -831,12 +797,12 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
                   value={critTitleInput}
                   onChange={(e) => setCritTitleInput(e.target.value)}
                   placeholder="Например: Использование ненормативной лексики"
-                  className="w-full px-3.5 py-2 bg-[#14102C] border border-red-500/30 rounded-xl text-xs text-white focus:outline-none focus:border-red-400"
+                  className="w-full px-3.5 py-2 bg-[var(--bg-inset)] border border-[var(--border-subtle)] rounded-xl text-xs text-[var(--text-primary)] focus:outline-none focus:border-rose-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-indigo-200 mb-1">
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
                   Подробное описание и условия фиксации:
                 </label>
                 <textarea
@@ -844,7 +810,7 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
                   value={critDescInput}
                   onChange={(e) => setCritDescInput(e.target.value)}
                   placeholder="Описание характера нарушения, при котором лекция признается не соответствующей стандартам..."
-                  className="w-full px-3.5 py-2.5 bg-[#14102C] border border-red-500/30 rounded-xl text-xs text-white focus:outline-none focus:border-red-400"
+                  className="w-full px-3.5 py-2.5 bg-[var(--bg-inset)] border border-[var(--border-subtle)] rounded-xl text-xs text-[var(--text-primary)] focus:outline-none focus:border-rose-500"
                 />
               </div>
 
@@ -852,13 +818,13 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEditingCritical(false)}
-                  className="px-4 py-2 bg-slate-800 text-slate-300 text-xs font-bold rounded-xl hover:bg-slate-700"
+                  className="px-4 py-2 bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs font-bold rounded-xl hover:bg-[var(--bg-hover)] cursor-pointer"
                 >
                   Отмена
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-red-600 text-white text-xs font-bold rounded-xl hover:bg-red-500 flex items-center gap-1.5 shadow-md shadow-red-950/50"
+                  className="px-5 py-2 bg-rose-600 text-white text-xs font-bold rounded-xl hover:bg-rose-500 flex items-center gap-1.5 shadow-sm cursor-pointer"
                 >
                   <Check className="w-4 h-4" />
                   Применить в черновик
@@ -867,46 +833,45 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
             </form>
           )}
 
-          {/* Список критических нарушений */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredCritical.length === 0 ? (
-              <div className="col-span-full p-8 text-center bg-[#1B153B]/50 border border-indigo-500/20 rounded-2xl text-indigo-300 text-xs">
-                Критическое управление пустует или записи не найдены по поиску.
+              <div className="col-span-full p-8 text-center bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl text-[var(--text-muted)] text-xs">
+                Список критических нарушений пуст или записи не найдены по поиску.
               </div>
             ) : (
               filteredCritical.map((item) => (
                 <div
                   key={item.id}
-                  className="bg-[#1B153B]/80 border border-red-500/20 hover:border-red-500/40 rounded-xl p-5 transition flex flex-col justify-between gap-4 group"
+                  className="bg-[var(--bg-surface)] border border-rose-300/60 dark:border-rose-500/25 hover:border-rose-400 rounded-xl p-5 transition flex flex-col justify-between gap-4 shadow-sm"
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="bg-red-500/15 border border-red-500/30 text-red-400 text-[11px] font-bold px-2.5 py-0.5 rounded-md flex items-center gap-1.5">
+                      <span className="bg-rose-100 dark:bg-rose-500/15 border border-rose-300 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-[11px] font-bold px-2.5 py-0.5 rounded-md inline-flex items-center gap-1.5">
                         <AlertTriangle className="w-3 h-3" /> Нарушение #{item.id}
                       </span>
                     </div>
 
-                    <h4 className="text-sm font-bold text-white">
+                    <h4 className="text-sm font-bold text-[var(--text-primary)]">
                       {item.title}
                     </h4>
 
-                    <p className="text-xs text-indigo-200/80 leading-relaxed">
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                       {item.desc}
                     </p>
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-red-500/10">
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
                     <button
                       type="button"
                       onClick={() => handleOpenEditCritical(item)}
-                      className="px-3 py-1.5 bg-indigo-950/80 hover:bg-indigo-900 border border-indigo-500/30 text-indigo-300 text-xs font-medium rounded-lg transition flex items-center gap-1"
+                      className="px-3 py-1.5 bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs font-medium rounded-lg transition flex items-center gap-1 cursor-pointer"
                     >
                       <Edit3 className="w-3.5 h-3.5" /> Изменить
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDeleteCritical(item.id)}
-                      className="px-3 py-1.5 bg-red-950/40 hover:bg-red-900/60 border border-red-500/30 text-red-400 text-xs font-medium rounded-lg transition flex items-center gap-1"
+                      className="px-3 py-1.5 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-300 dark:border-rose-500/30 text-rose-700 dark:text-rose-400 text-xs font-medium rounded-lg transition flex items-center gap-1 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" /> Удалить
                     </button>
@@ -918,53 +883,57 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
         </div>
       )}
 
-      {/* --- 2FA OTP МОДАЛЬНОЕ ОКНО ПОДТВЕРЖДЕНИЯ --- */}
+      {/* 2FA OTP МОДАЛЬНОЕ ОКНО ПОДТВЕРЖДЕНИЯ */}
       {showOtpModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#1B153B] border-2 border-indigo-500/50 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-5 relative animate-scaleUp">
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-5 relative animate-fade-in">
             <button
               type="button"
               onClick={() => setShowOtpModal(false)}
-              className="absolute right-4 top-4 text-indigo-300 hover:text-white"
+              className="absolute right-4 top-4 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
 
             <div className="text-center space-y-2">
-              <div className="w-12 h-12 rounded-full bg-indigo-500/20 border border-indigo-500/40 text-indigo-400 flex items-center justify-center mx-auto">
-                <ShieldCheck className="w-6 h-6 text-[#FF5252]" />
+              <div className="w-12 h-12 rounded-full bg-amber-100 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-500/40 text-amber-700 dark:text-amber-300 flex items-center justify-center mx-auto">
+                <ShieldCheck className="w-6 h-6" />
               </div>
 
-              <h3 className="text-lg font-black text-white">
+              <h3 className="text-lg font-black text-[var(--text-primary)]">
                 Подтверждение 2FA сохранения
               </h3>
 
-              <p className="text-xs text-indigo-200">
-                Для фиксации новых критериев оценки в базе данных, введите 6-значный код подтверждения, отправленный на вашу почту:
+              <p className="text-xs text-[var(--text-secondary)]">
+                Для фиксации новых критериев оценки в базе данных введите 6-значный код подтверждения, отправленный на вашу почту:
               </p>
 
-              <div className="bg-indigo-950/80 border border-indigo-500/30 px-3 py-1.5 rounded-lg text-xs font-mono font-bold text-indigo-300 inline-block">
+              <div className="bg-[var(--bg-inset)] border border-[var(--border-subtle)] px-3 py-1.5 rounded-lg text-xs font-mono font-bold text-[var(--text-primary)] inline-block">
                 {currentUserEmail}
               </div>
             </div>
 
+            {isRequestingOtp && (
+              <div className="text-center text-xs text-[var(--text-muted)]">Запрос кода подтверждения...</div>
+            )}
+
             {otpMessage && (
-              <div className="bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 px-3.5 py-2.5 rounded-xl text-xs flex items-center gap-2">
-                <Info className="w-4 h-4 text-indigo-400 shrink-0" />
+              <div className="bg-teal-50 dark:bg-teal-500/10 border border-teal-300 dark:border-teal-500/30 text-teal-800 dark:text-teal-300 px-3.5 py-2.5 rounded-xl text-xs flex items-center gap-2">
+                <Info className="w-4 h-4 shrink-0" />
                 <span>{otpMessage}</span>
               </div>
             )}
 
             {otpError && (
-              <div className="bg-red-500/10 border border-red-500/30 text-red-300 px-3.5 py-2.5 rounded-xl text-xs flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+              <div className="bg-rose-50 dark:bg-rose-500/10 border border-rose-300 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 px-3.5 py-2.5 rounded-xl text-xs flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>{otpError}</span>
               </div>
             )}
 
             <form onSubmit={handleConfirmSaveWithOtp} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-indigo-200 mb-1.5 text-center uppercase tracking-wider">
+                <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5 text-center uppercase tracking-wider">
                   Одноразовый 6-значный код 2FA:
                 </label>
                 <input
@@ -974,7 +943,7 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
                   onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
                   placeholder="000000"
                   autoFocus
-                  className="w-full text-center tracking-[0.4em] font-mono text-2xl py-3 bg-[#14102C] border-2 border-indigo-500/40 rounded-xl text-white focus:outline-none focus:border-[#FF5252]"
+                  className="w-full text-center tracking-[0.4em] font-mono text-2xl py-3 bg-[var(--bg-inset)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[#FF5252]"
                 />
               </div>
 
@@ -982,7 +951,7 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowOtpModal(false)}
-                  className="w-1/2 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl"
+                  className="w-1/2 py-2.5 bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs font-bold rounded-xl cursor-pointer"
                 >
                   Отмена
                 </button>
@@ -990,10 +959,10 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
                 <button
                   type="submit"
                   disabled={isVerifyingOtp || otpCode.length !== 6}
-                  className={`w-1/2 py-2.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-2 shadow-lg transition ${
+                  className={`w-1/2 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition ${
                     isVerifyingOtp || otpCode.length !== 6
-                      ? 'bg-indigo-950 border border-indigo-800 text-indigo-500 cursor-not-allowed opacity-50'
-                      : 'bg-gradient-to-r from-[#FF5252] to-[#FF7B7B] hover:opacity-95 shadow-[#FF5252]/30'
+                      ? 'bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-[var(--text-muted)] cursor-not-allowed'
+                      : 'bg-[#FF5252] hover:bg-[#ff3b3b] text-white shadow-sm cursor-pointer'
                   }`}
                 >
                   {isVerifyingOtp ? (
@@ -1014,17 +983,17 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
         </div>
       )}
 
-      {/* --- ВНУТРИПРОГРАММНОЕ ПОДТВЕРЖДЕНИЕ УДАЛЕНИЯ КРИТЕРИЯ --- */}
+      {/* ВНУТРИПРОГРАММНОЕ ПОДТВЕРЖДЕНИЕ УДАЛЕНИЯ КРИТЕРИЯ */}
       {confirmDeleteTarget && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#1B153B] border border-red-500/40 rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[var(--bg-surface)] border border-rose-400/60 dark:border-rose-500/40 rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-red-500/15 border border-red-500/30 text-red-400 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-500/15 border border-rose-300 dark:border-rose-500/30 text-rose-700 dark:text-rose-400 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-white">Удаление критерия №{confirmDeleteTarget.id}</h3>
-                <p className="text-xs text-indigo-300 mt-0.5">
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">Удаление критерия №{confirmDeleteTarget.id}</h3>
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                   Остальные критерии автоматически перенумеруются без пропусков (1..N).
                 </p>
               </div>
@@ -1033,14 +1002,14 @@ export const CriteriaManager: React.FC<CriteriaManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmDeleteTarget(null)}
-                className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl transition cursor-pointer"
+                className="flex-1 py-2 bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs font-bold rounded-xl transition cursor-pointer"
               >
                 Отмена
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDeleteTarget}
-                className="flex-1 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-xl transition cursor-pointer"
+                className="flex-1 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl transition cursor-pointer"
               >
                 Удалить
               </button>
