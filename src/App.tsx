@@ -1765,6 +1765,16 @@ export default function App() {
                     })}
                   </ul>
                 </div>
+              ) : typeof activeDetailTask.totalScore !== 'number' && (!activeDetailTask.criteria || activeDetailTask.criteria.length === 0) ? (
+                <div className="p-3.5 bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/35 rounded-2xl flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <div className="font-bold">Подробный отчёт не сохранён</div>
+                    <p className="text-[11px] leading-relaxed opacity-90">
+                      Для этой записи отсутствуют оценка и разбор по критериям (она была сохранена прежней версией сервера или проверка завершилась с ошибкой). Нажмите «Отправить на перепроверку», чтобы получить полный отчёт.
+                    </p>
+                  </div>
+                </div>
               ) : (
                 <div className="p-3.5 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-300 dark:border-emerald-500/30 rounded-2xl flex items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2.5">

@@ -776,6 +776,21 @@ describe('E2E UI тесты в Headless Chromium (Playwright)', () => {
         SENIOR_EMAIL,
         now
       );
+
+      dbErr.prepare(`
+        INSERT OR REPLACE INTO lecture_tasks (
+          id, lesson_id, lecture_url, teacher_name, subject, group_name, date, total_score, status, progress_pct,
+          is_corrupted, curator_email, created_at
+        ) VALUES (?, NULL, ?, ?, ?, ?, '2026-12-03 16:00', NULL, 'completed', 100, 0, ?, ?)
+      `).run(
+        'lec_ui_legacy_null',
+        'https://olymp.ktalk.ru/recordings/rec_legacy_null',
+        'Старая Запись',
+        'Экономика',
+        '7-8 класс',
+        SENIOR_EMAIL,
+        now
+      );
     } finally {
       dbErr.close();
     }
@@ -783,12 +798,35 @@ describe('E2E UI тесты в Headless Chromium (Playwright)', () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const page = await context.newPage();
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
+
+    // Проверяем логотип Олимпиадных Практик во вкладке браузера (favicon)
+    const iconHref = await page.locator('link[rel="icon"]').first().getAttribute('href');
+    assert.equal(iconHref, '/favicon.svg');
+    const favRes = await fetch(`${baseUrl}/favicon.svg`);
+    assert.equal(favRes.status, 200);
+    const favText = await favRes.text();
+    assert.match(favText, /<svg[\s\S]*olymp_grad_bg_favicon/);
+
     assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), true);
     await page.getByPlaceholder('curator@olympiadpractices.ru').fill(SENIOR_EMAIL);
     await page.getByRole('button', { name: /Получить код подтверждения/i }).click();
     await page.getByPlaceholder('000000').waitFor({ state: 'visible' });
     await page.getByPlaceholder('000000').fill(readLatestOtpFromDb(tempDataDir, SENIOR_EMAIL));
     await page.getByRole('button', { name: /Войти в личный кабинет/i }).click();
+
+    // На дашборде старая запись без оценки НЕ помечается как «Требует внимания» или «Критический контроль пройден»
+    const legacyCard = page.getByTestId('dashboard-card-lec_ui_legacy_null');
+    await legacyCard.waitFor({ state: 'visible' });
+    await legacyCard.getByText('Нет оценки', { exact: true }).waitFor({ state: 'visible' });
+    await legacyCard.getByText('Отчёт не сохранён', { exact: true }).waitFor({ state: 'visible' });
+    assert.equal(await legacyCard.getByText(/Требует внимания/i).count(), 0);
+    assert.equal(await legacyCard.getByText(/Критический контроль пройден/i).count(), 0);
+
+    // Фильтр ошибок на дашборде отображает задачу со сбоем ИИ и её полный текст
+    await page.getByTestId('dashboard-filter-failed').click();
+    const dashFailedCard = page.getByTestId('dashboard-card-lec_ui_ai_err');
+    await dashFailedCard.waitFor({ state: 'visible' });
+    await dashFailedCard.getByText(/END_AI_ERR_MARKER_7722/).waitFor({ state: 'visible' });
 
     // Переходим в Реестр занятий, где отображаются карточки уроков и баннер токена Диска
     await page.getByTestId('tab-registry').click();

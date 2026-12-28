@@ -687,6 +687,67 @@ class TestPythonPipeline(unittest.TestCase):
         # При score=0 (идеально) случайные таймкоды очищаются
         self.assertEqual(task["criteria"][2]["timecodes"], [])
 
+    def test_pipeline_skips_base_model_when_audio_attached_and_preserves_blacklist_reason(self):
+        fake_video = os.path.join(self.tmp_dir, "blk_video.mp4")
+        fake_audio = os.path.join(self.tmp_dir, "blk_audio.mp3")
+        fake_frame = os.path.join(self.tmp_dir, "blk_frame.jpg")
+        for p, b in [(fake_video, b"v" * 2048), (fake_audio, b"a" * 4096), (fake_frame, b"f" * 1024)]:
+            with open(p, "wb") as f:
+                f.write(b)
+
+        class BlacklistClient:
+            def __init__(self):
+                self.calls = []
+
+            async def aclose(self):
+                return None
+
+            async def achat(self, chat_payload):
+                self.calls.append(chat_payload.model)
+                if chat_payload.model == "GigaChat-2":
+                    raise AssertionError("Базовая модель GigaChat-2 не должна вызываться при прикреплённом аудио")
+                return types.SimpleNamespace(
+                    usage=types.SimpleNamespace(prompt_tokens=10000, completion_tokens=50, total_tokens=10050),
+                    choices=[types.SimpleNamespace(
+                        finish_reason="blacklist",
+                        message=types.SimpleNamespace(content="Разговоры на чувствительные темы ограничены."),
+                    )],
+                )
+
+        blk_client = BlacklistClient()
+
+        async def mock_is_meet_available(url, api_key):
+            return {"title": "Семинар по КПВ", "login": "abdr", "name": "Арслан", "surname": "Абдразаков", "date": "2026-12-26"}
+
+        async def mock_download_all(url, api_key, task_prefix=""):
+            return {"video": fake_video}
+
+        async def mock_extract_media(v_path):
+            return fake_audio, [(0, fake_frame)]
+
+        async def mock_upload_files(client, audio_path, img_paths, max_frames=30):
+            return "fid_audio", [("00:00", "fid_frame_0", fake_frame)], 1
+
+        with patch.dict(os.environ, {"TALK_API_KEY": "test_talk", "GIGACHAT_CREDENTIALS": "test_giga"}), \
+             patch.object(fetch_talk, "is_meet_available", side_effect=mock_is_meet_available), \
+             patch.object(fetch_talk, "download_all_artifacts_by_url", side_effect=mock_download_all), \
+             patch.object(file_processing, "extract_media_async", side_effect=mock_extract_media), \
+             patch.object(file_processing, "_get_video_duration_seconds", return_value=120.0), \
+             patch.object(ai_gigachat, "get_gigachat_client", return_value=blk_client), \
+             patch.object(ai_gigachat, "_upload_files_to_gigachat", side_effect=mock_upload_files):
+            task = asyncio.run(ktalk_gigachat_pipeline.execute_ktalk_gigachat_pipeline(
+                task_id="lec_test_blacklist",
+                lecture_url="https://olymp.ktalk.ru/recordings/rec_blk",
+                teacher_name="Арслан Абдразаков",
+            ))
+
+        self.assertEqual(task["status"], "failed")
+        self.assertEqual(blk_client.calls, ["GigaChat-2-Pro", "GigaChat-2-Max", "GigaChat-3-Ultra"])
+        self.assertNotIn("GigaChat-2-Pro, GigaChat-2-Max, GigaChat-3-Ultra, GigaChat-2", task["errorMessage"])
+        self.assertIn("blacklist", task["errorMessage"])
+        self.assertEqual(task["modelAttempts"][-1]["model"], "GigaChat-2")
+        self.assertEqual(task["modelAttempts"][-1]["status"], "skipped")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

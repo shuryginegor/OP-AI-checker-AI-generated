@@ -36,7 +36,7 @@ interface DashboardViewProps {
   onNavigateToRegistry: (teacherFilter?: string) => void;
 }
 
-type ScoreFilter = 'all' | 'excellent' | 'good' | 'attention' | 'critical' | 'active';
+type ScoreFilter = 'all' | 'excellent' | 'good' | 'attention' | 'critical' | 'missing_data' | 'failed' | 'active';
 type SortOrder = 'date_desc' | 'date_asc' | 'score_desc' | 'score_asc';
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -79,8 +79,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     if (totalCompleted === 0) {
       return {
         totalCompleted: 0,
+        scoredCount: 0,
+        missingDataCount: 0,
         avgScore: null,
-        criticalFreePct: 100,
+        criticalFreePct: null as number | null,
         criticalCount: 0,
         highScoreCount: 0,
         goodScoreCount: 0,
@@ -90,6 +92,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
     let sum = 0;
     let scoreCount = 0;
+    let missingDataCount = 0;
     let criticalCount = 0;
     let high = 0;
     let good = 0;
@@ -98,22 +101,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     completedTasks.forEach((t) => {
       const s = typeof t.totalScore === 'number' ? t.totalScore : null;
       const hasCrit = Array.isArray(t.criticalViolations) && t.criticalViolations.length > 0;
-      if (hasCrit) criticalCount += 1;
-
       if (s !== null) {
         sum += s;
         scoreCount += 1;
+        if (hasCrit) criticalCount += 1;
         if (s >= 90 && !hasCrit) high += 1;
         else if (s >= 75 && !hasCrit) good += 1;
         else att += 1;
+      } else {
+        missingDataCount += 1;
       }
     });
 
     const avgScore = scoreCount > 0 ? (sum / scoreCount).toFixed(1) : null;
-    const criticalFreePct = Math.round(((totalCompleted - criticalCount) / totalCompleted) * 100);
+    const criticalFreePct = scoreCount > 0 ? Math.round(((scoreCount - criticalCount) / scoreCount) * 100) : null;
 
     return {
       totalCompleted,
+      scoredCount: scoreCount,
+      missingDataCount,
       avgScore,
       criticalFreePct,
       criticalCount,
@@ -142,7 +148,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // Фильтрация и сортировка карточек проверок
   const filteredTasks = useMemo(() => {
-    let pool = scoreFilter === 'active' ? activeTasks : completedTasks;
+    let pool =
+      scoreFilter === 'active'
+        ? activeTasks
+        : scoreFilter === 'failed'
+        ? failedTasks
+        : completedTasks;
 
     const q = searchQuery.trim().toLowerCase();
     if (q) {
@@ -153,13 +164,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         const group = (t.groupName || '').toLowerCase();
         const crits = (t.criticalViolations || []).join(' ').toLowerCase();
         const recs = (t.recommendations || []).join(' ').toLowerCase();
+        const errTxt = (t.errorMessage || '').toLowerCase();
         return (
           teacher.includes(q) ||
           subject.includes(q) ||
           group.includes(q) ||
           title.includes(q) ||
           crits.includes(q) ||
-          recs.includes(q)
+          recs.includes(q) ||
+          errTxt.includes(q)
         );
       });
     }
@@ -174,11 +187,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       pool = pool.filter((t) => (t.subject || '').toLowerCase() === sfLow);
     }
 
-    if (scoreFilter !== 'all' && scoreFilter !== 'active') {
+    if (scoreFilter !== 'all' && scoreFilter !== 'active' && scoreFilter !== 'failed') {
       pool = pool.filter((t) => {
         const s = typeof t.totalScore === 'number' ? t.totalScore : null;
         const hasCrit = Array.isArray(t.criticalViolations) && t.criticalViolations.length > 0;
-        if (scoreFilter === 'critical') return hasCrit;
+        if (scoreFilter === 'missing_data') return s === null;
+        if (scoreFilter === 'critical') return s !== null && hasCrit;
         if (scoreFilter === 'excellent') return s !== null && s >= 90 && !hasCrit;
         if (scoreFilter === 'good') return s !== null && s >= 75 && s < 90 && !hasCrit;
         if (scoreFilter === 'attention') return s !== null && (s < 75 || hasCrit);
@@ -208,7 +222,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       const db = b.date || b.createdAt || '';
       return db.localeCompare(da);
     });
-  }, [completedTasks, activeTasks, scoreFilter, searchQuery, teacherFilter, subjectFilter, sortOrder]);
+  }, [completedTasks, activeTasks, failedTasks, scoreFilter, searchQuery, teacherFilter, subjectFilter, sortOrder]);
 
   const activeFiltersCount =
     (scoreFilter !== 'all' ? 1 : 0) +
@@ -271,7 +285,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {stats.totalCompleted}
             </div>
             <div className="text-[11px] text-[var(--text-secondary)]">
-              {lessons.length > 0
+              {stats.missingDataCount > 0
+                ? `С оценкой: ${stats.scoredCount} · без отчёта: ${stats.missingDataCount}`
+                : lessons.length > 0
                 ? `${Math.round((stats.totalCompleted / lessons.length) * 100)}% от реестра занятий (${lessons.length})`
                 : 'Готово к просмотру отчётов'}
             </div>
@@ -292,6 +308,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 ? 'Отличный уровень педагогики'
                 : stats.avgScore && Number(stats.avgScore) >= 75
                 ? 'Хороший рабочий уровень'
+                : stats.scoredCount === 0 && stats.missingDataCount > 0
+                ? 'Нет сохранённых оценок'
                 : 'По стандарту 21 критерия'}
             </div>
           </div>
@@ -302,12 +320,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span>Критический контроль</span>
               <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             </div>
-            <div className="text-2xl sm:text-3xl font-black font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
-              {stats.criticalFreePct}%
+            <div className={`text-2xl sm:text-3xl font-black font-mono tabular-nums ${stats.criticalFreePct === null ? 'text-[var(--text-muted)]' : 'text-emerald-700 dark:text-emerald-300'}`}>
+              {stats.criticalFreePct === null ? '—' : `${stats.criticalFreePct}%`}
             </div>
             <div className="text-[11px] text-[var(--text-secondary)]">
-              {stats.criticalCount === 0
-                ? 'Все занятия без нарушений'
+              {stats.criticalFreePct === null
+                ? 'Нет оценок для расчёта'
+                : stats.criticalCount === 0
+                ? 'Все оценённые занятия без нарушений'
                 : `Нарушения в ${stats.criticalCount} ${stats.criticalCount === 1 ? 'занятии' : 'занятиях'}`}
             </div>
           </div>
@@ -479,6 +499,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             )}
 
+            {stats.missingDataCount > 0 && (
+              <button
+                type="button"
+                data-testid="dashboard-filter-missing-data"
+                onClick={() => setScoreFilter('missing_data')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  scoreFilter === 'missing_data'
+                    ? 'bg-slate-200 dark:bg-slate-700/60 border-slate-500 text-[var(--text-primary)] shadow-sm'
+                    : 'bg-[var(--bg-inset)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-slate-400'
+                }`}
+              >
+                <span className="w-2 h-2 rounded-full bg-slate-400" />
+                <span>Без отчёта ({stats.missingDataCount})</span>
+              </button>
+            )}
+
+            {failedTasks.length > 0 && (
+              <button
+                type="button"
+                data-testid="dashboard-filter-failed"
+                onClick={() => setScoreFilter('failed')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  scoreFilter === 'failed'
+                    ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-500 text-rose-800 dark:text-rose-300 shadow-sm'
+                    : 'bg-[var(--bg-inset)] border-[var(--border-subtle)] text-rose-700 dark:text-rose-300 hover:border-rose-400'
+                }`}
+              >
+                <span className="w-2 h-2 rounded-full bg-rose-500" />
+                <span>Ошибки ({failedTasks.length})</span>
+              </button>
+            )}
+
             {activeTasks.length > 0 && (
               <button
                 type="button"
@@ -623,34 +675,52 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4" data-testid="dashboard-task-grid">
           {filteredTasks.map((task) => {
-            const hasScore = typeof task.totalScore === 'number';
+            const isFailedTask = task.status === 'failed' || Boolean(task.isCorrupted);
+            const hasScore = !isFailedTask && typeof task.totalScore === 'number';
+            const isMissingLegacyReport = !isFailedTask && !hasScore;
             const score = hasScore ? task.totalScore! : 0;
-            const hasCritical = Array.isArray(task.criticalViolations) && task.criticalViolations.length > 0;
+            const hasCritical = hasScore && Array.isArray(task.criticalViolations) && task.criticalViolations.length > 0;
+            const hasCriteria = Array.isArray(task.criteria) && task.criteria.length > 0;
 
-            const scoreTheme =
-              hasCritical || score < 75
-                ? {
-                    badge:
-                      'bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-500/40',
-                    scoreText: 'text-rose-700 dark:text-rose-300',
-                    label: hasCritical ? 'Критический дефект' : 'Требует внимания',
-                    border: 'hover:border-rose-300/80 dark:hover:border-rose-500/50',
-                  }
-                : score >= 90
-                ? {
-                    badge:
-                      'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/40',
-                    scoreText: 'text-emerald-700 dark:text-emerald-300',
-                    label: 'Отлично',
-                    border: 'hover:border-emerald-300/80 dark:hover:border-emerald-500/50',
-                  }
-                : {
-                    badge:
-                      'bg-teal-100 dark:bg-teal-500/20 text-teal-800 dark:text-teal-200 border-teal-300 dark:border-teal-500/40',
-                    scoreText: 'text-teal-700 dark:text-teal-300',
-                    label: 'Хорошо',
-                    border: 'hover:border-teal-300/80 dark:hover:border-teal-500/50',
-                  };
+            const scoreTheme = isFailedTask
+              ? {
+                  badge:
+                    'bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-500/40',
+                  scoreText: 'text-rose-700 dark:text-rose-300',
+                  label: 'Ошибка проверки',
+                  border: 'hover:border-rose-300/80 dark:hover:border-rose-500/50',
+                }
+              : isMissingLegacyReport
+              ? {
+                  badge:
+                    'bg-slate-100 dark:bg-slate-800/80 text-[var(--text-secondary)] border-[var(--border-subtle)]',
+                  scoreText: 'text-[var(--text-secondary)]',
+                  label: 'Нет оценки',
+                  border: 'hover:border-slate-400/70 dark:hover:border-slate-500/60',
+                }
+              : hasCritical || score < 75
+              ? {
+                  badge:
+                    'bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-500/40',
+                  scoreText: 'text-rose-700 dark:text-rose-300',
+                  label: hasCritical ? 'Критический дефект' : 'Требует внимания',
+                  border: 'hover:border-rose-300/80 dark:hover:border-rose-500/50',
+                }
+              : score >= 90
+              ? {
+                  badge:
+                    'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-500/40',
+                  scoreText: 'text-emerald-700 dark:text-emerald-300',
+                  label: 'Отлично',
+                  border: 'hover:border-emerald-300/80 dark:hover:border-emerald-500/50',
+                }
+              : {
+                  badge:
+                    'bg-teal-100 dark:bg-teal-500/20 text-teal-800 dark:text-teal-200 border-teal-300 dark:border-teal-500/40',
+                  scoreText: 'text-teal-700 dark:text-teal-300',
+                  label: 'Хорошо',
+                  border: 'hover:border-teal-300/80 dark:hover:border-teal-500/50',
+                };
 
             const modelBadge = getModelBadgeStyle(task.aiModel || '');
             const isRetrying = retryingTaskId === task.id;
@@ -709,9 +779,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
                   </div>
 
-                  {/* 2. Статусы: критический контроль и модель ИИ */}
+                  {/* 2. Статусы: критический контроль / отсутствие данных / модель ИИ */}
                   <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border-subtle)]">
-                    {hasCritical ? (
+                    {isFailedTask ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 border border-rose-300 dark:border-rose-500/40">
+                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                        <span>{task.isCorrupted ? 'Не удалось разобрать ответ ИИ' : 'Проверка завершилась ошибкой'}</span>
+                      </span>
+                    ) : isMissingLegacyReport ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-500/40">
+                        <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <span>Отчёт не сохранён</span>
+                      </span>
+                    ) : hasCritical ? (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 border border-rose-300 dark:border-rose-500/40">
                         <ShieldAlert className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
                         <span>Критическое нарушение: {task.criticalViolations[0]}</span>
@@ -740,33 +820,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     )}
                   </div>
 
-                  {/* 3. Краткие тезисы методиста: положительное и рекомендации */}
-                  {(task.positiveHighlights?.length > 0 || task.recommendations?.length > 0) && (
-                    <div className="space-y-1.5 pt-1 text-xs">
-                      {task.positiveHighlights && task.positiveHighlights.length > 0 && (
-                        <div className="flex items-start gap-2 text-emerald-800 dark:text-emerald-300">
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
-                          <span className="line-clamp-2 leading-relaxed text-[var(--text-secondary)]">
-                            <strong className="text-emerald-700 dark:text-emerald-400 font-semibold">
-                              Сильные стороны:{' '}
-                            </strong>
-                            {task.positiveHighlights[0]}
-                          </span>
-                        </div>
-                      )}
+                  {/* 3. Причина ошибки, пояснение по старой записи или краткие тезисы методиста */}
+                  {isFailedTask && task.errorMessage ? (
+                    <p className="text-[11px] text-rose-800 dark:text-rose-200/90 whitespace-pre-wrap break-words leading-relaxed bg-rose-50 dark:bg-rose-500/10 border border-rose-300 dark:border-rose-500/25 rounded-xl p-2.5">
+                      {task.errorMessage}
+                    </p>
+                  ) : isMissingLegacyReport ? (
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-inset)] border border-[var(--border-subtle)] rounded-xl p-2.5">
+                      Результат проверки не сохранился в прежней версии сервера — нажмите «Перепроверить», чтобы сформировать полный отчёт с оценкой и критериями.
+                    </p>
+                  ) : (
+                    (task.positiveHighlights?.length > 0 || task.recommendations?.length > 0) && (
+                      <div className="space-y-1.5 pt-1 text-xs">
+                        {task.positiveHighlights && task.positiveHighlights.length > 0 && (
+                          <div className="flex items-start gap-2 text-emerald-800 dark:text-emerald-300">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                            <span className="line-clamp-2 leading-relaxed text-[var(--text-secondary)]">
+                              <strong className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                                Сильные стороны:{' '}
+                              </strong>
+                              {task.positiveHighlights[0]}
+                            </span>
+                          </div>
+                        )}
 
-                      {task.recommendations && task.recommendations.length > 0 && (
-                        <div className="flex items-start gap-2 text-amber-800 dark:text-amber-300">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-                          <span className="line-clamp-2 leading-relaxed text-[var(--text-secondary)]">
-                            <strong className="text-amber-700 dark:text-amber-400 font-semibold">
-                              Рекомендация:{' '}
-                            </strong>
-                            {task.recommendations[0]}
-                          </span>
-                        </div>
-                      )}
-                    </div>
+                        {task.recommendations && task.recommendations.length > 0 && (
+                          <div className="flex items-start gap-2 text-amber-800 dark:text-amber-300">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                            <span className="line-clamp-2 leading-relaxed text-[var(--text-secondary)]">
+                              <strong className="text-amber-700 dark:text-amber-400 font-semibold">
+                                Рекомендация:{' '}
+                              </strong>
+                              {task.recommendations[0]}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )
                   )}
                 </div>
 
@@ -792,26 +882,54 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 ml-auto">
-                    <button
-                      type="button"
-                      onClick={(e) => onRetryTask(e, task.id)}
-                      disabled={isRetrying}
-                      title="Повторить анализ лекции через нейросеть"
-                      className="px-3 py-2 bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
-                    >
-                      <RotateCcw className={`w-3.5 h-3.5 text-teal-600 dark:text-teal-400 ${isRetrying ? 'animate-spin' : ''}`} />
-                      <span>{isRetrying ? 'В очереди...' : 'Перепроверить'}</span>
-                    </button>
+                    {isMissingLegacyReport || isFailedTask ? (
+                      <>
+                        {(hasCriteria || task.rawBrokenResponse) && (
+                          <button
+                            type="button"
+                            data-testid={`open-report-btn-${task.id}`}
+                            onClick={() => onOpenReportModal(task)}
+                            className="px-3 py-2 bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            <span>Детали</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => onRetryTask(e, task.id)}
+                          disabled={isRetrying}
+                          title="Повторить анализ лекции через нейросеть"
+                          className="px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50 transition-colors"
+                        >
+                          <RotateCcw className={`w-3.5 h-3.5 ${isRetrying ? 'animate-spin' : ''}`} />
+                          <span>{isRetrying ? 'В очереди...' : isFailedTask ? 'Повторить' : 'Перепроверить'}</span>
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => onRetryTask(e, task.id)}
+                          disabled={isRetrying}
+                          title="Повторить анализ лекции через нейросеть"
+                          className="px-3 py-2 bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+                        >
+                          <RotateCcw className={`w-3.5 h-3.5 text-teal-600 dark:text-teal-400 ${isRetrying ? 'animate-spin' : ''}`} />
+                          <span>{isRetrying ? 'В очереди...' : 'Перепроверить'}</span>
+                        </button>
 
-                    <button
-                      type="button"
-                      data-testid={`open-report-btn-${task.id}`}
-                      onClick={() => onOpenReportModal(task)}
-                      className="px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors"
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      <span>Открыть отчёт</span>
-                    </button>
+                        <button
+                          type="button"
+                          data-testid={`open-report-btn-${task.id}`}
+                          onClick={() => onOpenReportModal(task)}
+                          className="px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>Открыть отчёт</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               </article>

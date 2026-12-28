@@ -629,7 +629,23 @@ async def execute_ktalk_gigachat_pipeline(
             Messages(role=MessagesRole.USER, content=user_text, attachments=uploaded_file_ids)
         ]
 
+        attempted_models: List[str] = []
         for candidate_model in rotation_models:
+            if audio_file_id and ai_gigachat.is_fallback_base_model(candidate_model):
+                skip_reason = "Пропущено: базовая модель не поддерживает аудиодорожку во вложениях"
+                print(
+                    f"[GigaChat] {candidate_model}: {skip_reason}.",
+                    file=sys.stderr
+                )
+                model_attempts.append({
+                    "model": candidate_model,
+                    "status": "skipped",
+                    "reason": skip_reason,
+                    "durationSec": 0
+                })
+                continue
+
+            attempted_models.append(candidate_model)
             t_model_start = time.time()
             print(
                 f"[GigaChat] Попытка анализа на модели {candidate_model} "
@@ -799,7 +815,8 @@ async def execute_ktalk_gigachat_pipeline(
                     "Переотправка в следующую модель отключена — при необходимости перезапустите проверку вручную."
                 )
             else:
-                err_msg = f"Все доступные модели ротации ({', '.join(rotation_models)}) не смогли завершить проверку. Последняя ошибка: {last_error_text}"
+                models_label = ", ".join(attempted_models or rotation_models)
+                err_msg = f"Все доступные модели ротации ({models_label}) не смогли завершить проверку. Последняя ошибка: {last_error_text}"
             return _build_failed_task(
                 task_id, lecture_url, teacher_name, subject, group_name, curator_email, talk_metadata,
                 err_msg,

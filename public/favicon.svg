@@ -1,0 +1,32 @@
+<svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <pattern id="purple_stripes_favicon" width="10" height="10" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="10" stroke="#6C5CE7" stroke-width="4.8" />
+      <line x1="5" y1="0" x2="5" y2="10" stroke="#1E293B" stroke-width="5.2" />
+    </pattern>
+    <linearGradient id="olymp_grad_bg_favicon" x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1E293B" />
+      <stop offset="1" stop-color="#0F172A" />
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" rx="22" fill="url(#olymp_grad_bg_favicon)" stroke="#475569" stroke-width="1.5" />
+  <rect x="16" y="16" width="30" height="30" rx="3" fill="url(#purple_stripes_favicon)" />
+  <path
+    d="M 69,16.5 L 82,24 L 82,39 L 69,46.5 L 56,39 L 56,24 Z"
+    stroke="#FF5549"
+    stroke-width="5.5"
+    stroke-linejoin="round"
+    fill="none"
+  />
+  <g fill="#1FB896">
+    <path d="M 16,54 A 15,15 0 0,1 16,84 Z" />
+    <path d="M 46,54 A 15,15 0 0,0 46,84 Z" />
+  </g>
+  <g fill="#38BDF8">
+    <rect x="60" y="60" width="16" height="16" rx="1" />
+    <rect x="54" y="54" width="6" height="6" rx="0.5" />
+    <rect x="76" y="54" width="6" height="6" rx="0.5" />
+    <rect x="54" y="76" width="6" height="6" rx="0.5" />
+    <rect x="76" y="76" width="6" height="6" rx="0.5" />
+  </g>
+</svg>

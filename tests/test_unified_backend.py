@@ -926,6 +926,153 @@ class TestUnifiedPythonBackend(unittest.TestCase):
         self.assertIsNone(dl_res["transcript"])
         self.assertIsNone(dl_res["summary"])
 
+    def test_run_single_ai_pipeline_task_unpacks_wrapped_json_and_guards_missing_score(self):
+        class _FakeStream:
+            def __init__(self, data: bytes):
+                self._buf = data
+                self._done = False
+
+            async def readline(self) -> bytes:
+                if self._done or not self._buf:
+                    return b""
+                if b"\n" in self._buf:
+                    head, rest = self._buf.split(b"\n", 1)
+                    self._buf = rest
+                    return head + b"\n"
+                self._done = True
+                return self._buf
+
+            async def read(self, _n: int = -1) -> bytes:
+                if self._done:
+                    return b""
+                self._done = True
+                return self._buf
+
+        class _FakeProc:
+            def __init__(self, stdout_bytes: bytes, stderr_bytes: bytes = b"", returncode: int = 0):
+                self.stdout = _FakeStream(stdout_bytes)
+                self.stderr = _FakeStream(stderr_bytes)
+                self.returncode = returncode
+
+            async def wait(self):
+                return self.returncode
+
+        async def run():
+            db = py_db.db
+            await db.init()
+
+            # 1. Успешный вложенный JSON {"success": true, "task": {...}}
+            ok_task_id = "lec_unpack_ok"
+            await db.insert_lecture_task({
+                "id": ok_task_id,
+                "lectureUrl": "https://disk.yandex.ru/d/ok_1",
+                "teacherName": "Анна Фокина",
+                "subject": "Экономика",
+                "groupName": "10 класс",
+                "status": "pending",
+                "progressPct": 0,
+                "curatorEmail": app_server.SUPERADMIN_EMAIL,
+            })
+            ok_payload = json.dumps({
+                "success": True,
+                "task": {
+                    "id": ok_task_id,
+                    "status": "completed",
+                    "totalScore": 88,
+                    "aiModel": "GigaChat-2-Pro",
+                    "positiveHighlights": ["Сильный разбор"],
+                    "recommendations": ["Держать темп"],
+                    "criteria": [{"id": 1, "text": "К1", "passed": True, "score": 5}],
+                    "criticalViolations": [],
+                    "tokenUsage": {"totalTokens": 74500},
+                    "applicableCount": 1,
+                    "earnedPoints": 5,
+                    "maxPoints": 5,
+                    "framesUploaded": 18,
+                    "framesPlanned": 20,
+                },
+            }, ensure_ascii=False).encode("utf-8")
+
+            async def fake_spawn_ok(*args, **kwargs):
+                return _FakeProc(ok_payload, b"", 0)
+
+            with patch.object(asyncio, "create_subprocess_exec", side_effect=fake_spawn_ok):
+                await app_server._run_single_ai_pipeline_task(await db.get_lecture_task_by_id(ok_task_id))
+
+            ok_saved = await db.get_lecture_task_by_id(ok_task_id)
+            self.assertEqual(ok_saved["status"], "completed")
+            self.assertEqual(ok_saved["totalScore"], 88)
+            self.assertEqual(ok_saved["aiModel"], "GigaChat-2-Pro")
+            self.assertEqual(ok_saved["tokenUsage"]["totalTokens"], 74500)
+            self.assertEqual(len(ok_saved["criteria"]), 1)
+
+            # 2. Вложенный отказ {"success": true, "task": {"status": "failed", ...}}
+            fail_task_id = "lec_unpack_fail"
+            await db.insert_lecture_task({
+                "id": fail_task_id,
+                "lectureUrl": "https://disk.yandex.ru/d/fail_1",
+                "teacherName": "Арслан Абдразаков",
+                "subject": "Экономика",
+                "groupName": "7-8 класс",
+                "status": "pending",
+                "progressPct": 0,
+                "curatorEmail": app_server.SUPERADMIN_EMAIL,
+            })
+            fail_payload = json.dumps({
+                "success": True,
+                "task": {
+                    "id": fail_task_id,
+                    "status": "failed",
+                    "errorMessage": "GigaChat-2-Pro: отказ по фильтру безопасности (blacklist)",
+                    "isCorrupted": False,
+                    "modelAttempts": [{"model": "GigaChat-2-Pro", "status": "refused"}],
+                },
+            }, ensure_ascii=False).encode("utf-8")
+
+            async def fake_spawn_fail(*args, **kwargs):
+                return _FakeProc(fail_payload, b"", 0)
+
+            with patch.object(asyncio, "create_subprocess_exec", side_effect=fake_spawn_fail):
+                await app_server._run_single_ai_pipeline_task(await db.get_lecture_task_by_id(fail_task_id))
+
+            fail_saved = await db.get_lecture_task_by_id(fail_task_id)
+            self.assertEqual(fail_saved["status"], "failed")
+            self.assertIsNone(fail_saved["totalScore"])
+            self.assertIn("blacklist", fail_saved["errorMessage"])
+
+            # 3. Защита от пустого completed без totalScore
+            empty_task_id = "lec_unpack_empty"
+            await db.insert_lecture_task({
+                "id": empty_task_id,
+                "lectureUrl": "https://disk.yandex.ru/d/empty_1",
+                "teacherName": "Георгий Кожин",
+                "subject": "Экономика",
+                "groupName": "7-8 класс",
+                "status": "pending",
+                "progressPct": 0,
+                "curatorEmail": app_server.SUPERADMIN_EMAIL,
+            })
+            empty_payload = json.dumps({
+                "success": True,
+                "task": {"id": empty_task_id, "status": "completed", "totalScore": None, "criteria": []},
+            }, ensure_ascii=False).encode("utf-8")
+
+            async def fake_spawn_empty(*args, **kwargs):
+                return _FakeProc(empty_payload, b"", 0)
+
+            with patch.object(asyncio, "create_subprocess_exec", side_effect=fake_spawn_empty):
+                await app_server._run_single_ai_pipeline_task(await db.get_lecture_task_by_id(empty_task_id))
+
+            empty_saved = await db.get_lecture_task_by_id(empty_task_id)
+            self.assertEqual(empty_saved["status"], "failed")
+            self.assertTrue(empty_saved["isCorrupted"])
+            self.assertIn("totalScore", empty_saved["errorMessage"])
+            self.assertIn("lec_unpack_empty", empty_saved["rawBrokenResponse"])
+
+            await db.close()
+
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

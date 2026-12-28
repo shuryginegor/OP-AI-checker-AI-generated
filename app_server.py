@@ -757,29 +757,48 @@ async def _run_single_ai_pipeline_task(task: Dict[str, Any]) -> None:
                     pass
 
     if ret_code == 0 and isinstance(result_obj, dict):
-        is_failed = result_obj.get("status") == "failed" or bool(result_obj.get("isCorrupted"))
+        task_data = result_obj.get("task") if isinstance(result_obj.get("task"), dict) else result_obj
+        raw_score = task_data.get("totalScore")
+        has_valid_score = isinstance(raw_score, (int, float)) and not isinstance(raw_score, bool)
+        is_explicit_failed = (
+            task_data.get("status") == "failed"
+            or bool(task_data.get("isCorrupted"))
+            or not result_obj.get("success", True)
+        )
+        is_missing_score = not is_explicit_failed and not has_valid_score
+        is_failed = is_explicit_failed or is_missing_score
         if is_failed:
-            err_reason = result_obj.get("errorMessage") or "Нейросеть вернула ошибку или некорректный формат отчёта."
+            if is_missing_score:
+                err_reason = (
+                    "Пайплайн завершился без итоговой оценки (totalScore). "
+                    "Сырой ответ сохранён для диагностики — повторите проверку."
+                )
+            else:
+                err_reason = (
+                    task_data.get("errorMessage")
+                    or result_obj.get("error")
+                    or "Нейросеть вернула ошибку или некорректный формат отчёта."
+                )
             await db.update_lecture_task_progress(
                 task_id,
                 "failed",
                 100,
                 total_score=None,
-                positive_highlights=result_obj.get("positiveHighlights") or [],
-                recommendations=result_obj.get("recommendations") or [],
-                criteria=result_obj.get("criteria") or [],
-                critical_violations=result_obj.get("criticalViolations") or [],
-                talk_metadata=result_obj.get("talkMetadata"),
-                is_corrupted=bool(result_obj.get("isCorrupted")),
-                raw_broken_response=result_obj.get("rawBrokenResponse"),
-                teacher_name=result_obj.get("teacherName") or task["teacherName"],
-                subject=result_obj.get("subject") or task.get("subject"),
+                positive_highlights=task_data.get("positiveHighlights") or [],
+                recommendations=task_data.get("recommendations") or [],
+                criteria=task_data.get("criteria") or [],
+                critical_violations=task_data.get("criticalViolations") or [],
+                talk_metadata=task_data.get("talkMetadata"),
+                is_corrupted=bool(task_data.get("isCorrupted")) or is_missing_score,
+                raw_broken_response=task_data.get("rawBrokenResponse") or (stdout_str if is_missing_score else None),
+                teacher_name=task_data.get("teacherName") or task["teacherName"],
+                subject=task_data.get("subject") or task.get("subject"),
                 extras={
                     "errorMessage": err_reason,
-                    "aiModel": result_obj.get("aiModel"),
-                    "framesUploaded": result_obj.get("framesUploaded"),
-                    "framesPlanned": result_obj.get("framesPlanned"),
-                    "modelAttempts": result_obj.get("modelAttempts"),
+                    "aiModel": task_data.get("aiModel"),
+                    "framesUploaded": task_data.get("framesUploaded"),
+                    "framesPlanned": task_data.get("framesPlanned"),
+                    "modelAttempts": task_data.get("modelAttempts"),
                 },
             )
             await db.log_audit_event(
@@ -791,30 +810,31 @@ async def _run_single_ai_pipeline_task(task: Dict[str, Any]) -> None:
                 "127.0.0.1",
             )
         else:
+            normalized_score = int(round(float(raw_score)))
             await db.update_lecture_task_progress(
                 task_id,
                 "completed",
                 100,
-                total_score=result_obj.get("totalScore"),
-                positive_highlights=result_obj.get("positiveHighlights") or [],
-                recommendations=result_obj.get("recommendations") or [],
-                criteria=result_obj.get("criteria") or [],
-                critical_violations=result_obj.get("criticalViolations") or [],
-                talk_metadata=result_obj.get("talkMetadata"),
+                total_score=normalized_score,
+                positive_highlights=task_data.get("positiveHighlights") or [],
+                recommendations=task_data.get("recommendations") or [],
+                criteria=task_data.get("criteria") or [],
+                critical_violations=task_data.get("criticalViolations") or [],
+                talk_metadata=task_data.get("talkMetadata"),
                 is_corrupted=False,
                 raw_broken_response="",
-                teacher_name=result_obj.get("teacherName") or task["teacherName"],
-                subject=result_obj.get("subject") or task.get("subject"),
+                teacher_name=task_data.get("teacherName") or task["teacherName"],
+                subject=task_data.get("subject") or task.get("subject"),
                 extras={
                     "errorMessage": None,
-                    "applicableCount": result_obj.get("applicableCount"),
-                    "earnedPoints": result_obj.get("earnedPoints"),
-                    "maxPoints": result_obj.get("maxPoints"),
-                    "aiModel": result_obj.get("aiModel"),
-                    "tokenUsage": result_obj.get("tokenUsage"),
-                    "framesUploaded": result_obj.get("framesUploaded"),
-                    "framesPlanned": result_obj.get("framesPlanned"),
-                    "modelAttempts": result_obj.get("modelAttempts"),
+                    "applicableCount": task_data.get("applicableCount"),
+                    "earnedPoints": task_data.get("earnedPoints"),
+                    "maxPoints": task_data.get("maxPoints"),
+                    "aiModel": task_data.get("aiModel"),
+                    "tokenUsage": task_data.get("tokenUsage"),
+                    "framesUploaded": task_data.get("framesUploaded"),
+                    "framesPlanned": task_data.get("framesPlanned"),
+                    "modelAttempts": task_data.get("modelAttempts"),
                 },
             )
             await db.log_audit_event(
@@ -822,7 +842,7 @@ async def _run_single_ai_pipeline_task(task: Dict[str, Any]) -> None:
                 "system",
                 "KTALK_TASK_COMPLETED",
                 task_id,
-                f"Оценка {result_obj.get('totalScore')}/100 ({result_obj.get('aiModel') or 'GigaChat'})",
+                f"Оценка {normalized_score}/100 ({task_data.get('aiModel') or 'GigaChat'})",
                 "127.0.0.1",
             )
     else:
